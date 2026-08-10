@@ -1,0 +1,15 @@
+[package]
+name = "bg-avif-colour-parity"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+license = "MIT"
+description = "Qualification-only exhaustive libavif/libgav1 YUV colour parity harness"
+
+[dependencies]
+bg-avif-libavif-aom-probe = { path = "../avif-libavif-aom", features = ["colour-parity"] }
+bg-avif-libgav1-probe = { path = "../avif-libgav1", features = ["native-probe"] }
+sha2 = { version = "=0.10.9", default-features = false }
+
+[workspace]

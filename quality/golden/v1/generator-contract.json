@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "generator_id": "bgd-procedural-v1",
+  "implementation": "tools/model-export/export_tools/generator.py",
+  "numeric_contract": {
+    "coordinate_system": "float64 normalized pixel centers",
+    "alpha_quantization": "floor(clamp(alpha,0,1)*255+0.5)",
+    "random_generator": "numpy-pcg64-with-explicit-uint32-seed",
+    "fonts": "none",
+    "external_assets": "none"
+  },
+  "encoders": {
+    "png": "8-bit filter-none scanlines in deterministic uncompressed DEFLATE stored blocks",
+    "tiff": "8-bit little-endian chunky RGB/RGBA, one uncompressed strip, explicit EXIF orientation"
+  },
+  "recipes": [
+    "orientation-asymmetric",
+    "empty-solid",
+    "empty-gradient",
+    "empty-noise",
+    "empty-rgba",
+    "graphics-thin-rules",
+    "graphics-counter-glyphs",
+    "graphics-diagonal-lines",
+    "graphics-holes",
+    "soft-alpha-shadow",
+    "soft-alpha-veil",
+    "multi-object",
+    "frame-touch"
+  ],
+  "target_semantics": "The grayscale alpha is the final display-oriented output alpha. It never exceeds generated input source alpha. Orientation cases store the input in encoded orientation and store alpha in display orientation."
+}

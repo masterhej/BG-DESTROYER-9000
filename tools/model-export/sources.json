@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "model": {
+    "id": "birefnet-lite-matting",
+    "repository": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting",
+    "revision": "99c33412e3f58e1f33187abdc8c435c645243690",
+    "upstream_code_repository": "https://github.com/ZhengPeng7/BiRefNet",
+    "upstream_code_revision": "25cb9309bacf3dde954e4584594e16e142c51de5"
+  },
+  "files": [
+    {
+      "filename": "model.safetensors",
+      "url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/resolve/99c33412e3f58e1f33187abdc8c435c645243690/model.safetensors?download=true",
+      "sha256": "ce8bcfc045e336322c0424a5863dcfb7e9ce8fed0a5fd4d1b2b20adf12d97243",
+      "size_bytes": 88965896,
+      "role": "source-checkpoint"
+    },
+    {
+      "filename": "birefnet.py",
+      "url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/resolve/99c33412e3f58e1f33187abdc8c435c645243690/birefnet.py?download=true",
+      "sha256": "af8568b5be406bf4d2a68a7ed6d72e40f73b37a1fb6fc9ebd71b5b3cbcd069c9",
+      "size_bytes": 92134,
+      "role": "transformers-custom-model-code"
+    },
+    {
+      "filename": "BiRefNet_config.py",
+      "url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/resolve/99c33412e3f58e1f33187abdc8c435c645243690/BiRefNet_config.py?download=true",
+      "sha256": "e7b8c2a74f6cea6a59553d517f71d47f2c1d90e670a13416af17c25fe2f3dc52",
+      "size_bytes": 298,
+      "role": "transformers-custom-config-code"
+    },
+    {
+      "filename": "config.json",
+      "url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/resolve/99c33412e3f58e1f33187abdc8c435c645243690/config.json?download=true",
+      "sha256": "2050e7f1d76417bb167d86a22a52737de2a6e114c0f26c8df85c188366819d72",
+      "size_bytes": 418,
+      "role": "transformers-model-config"
+    },
+    {
+      "filename": "README.md",
+      "url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/resolve/99c33412e3f58e1f33187abdc8c435c645243690/README.md?download=true",
+      "sha256": "1181998ea9751085382da6d2ceff79e9e94e5ff5c45b03c44886e8b229bcfee9",
+      "size_bytes": 4959,
+      "role": "model-card-license-and-provenance-evidence"
+    },
+    {
+      "filename": "UPSTREAM_LICENSE",
+      "url": "https://raw.githubusercontent.com/ZhengPeng7/BiRefNet/25cb9309bacf3dde954e4584594e16e142c51de5/LICENSE",
+      "sha256": "92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb",
+      "size_bytes": 1066,
+      "role": "upstream-code-license-evidence"
+    }
+  ]
+}

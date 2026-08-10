@@ -1,0 +1,20 @@
+[package]
+name = "bg-avif-libavif-probe"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+license = "MIT"
+description = "Qualification-only bounded libavif decoder probe"
+build = "build.rs"
+
+[build-dependencies]
+cc = "=1.4.2"
+libc = "=0.2.189"
+sha2 = { version = "=0.10.9", default-features = false }
+
+[dev-dependencies]
+png = { version = "=0.18.1", default-features = false }
+
+# Keep this qualification package independent from the production workspace.
+[workspace]

@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/codec-source-build-payload-descriptor-v1.json",
+  "title": "BG Destroyer 9000 diagnostic source-build payload descriptor v1",
+  "$comment": "This subordinate descriptor is useful only when its authoritative validator reconsumes the exact raw v4 bundle. It is path-free, qualification-only, satisfies no registry payload bridge, and cannot unlock promotion.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "descriptor_id",
+    "canonical_hash_contract",
+    "descriptor_sha256",
+    "qualification_only",
+    "promotion_evidence_eligible",
+    "candidate_promotion_claim",
+    "registry_gate_effect",
+    "satisfies_registry_payload_bridges",
+    "disposition",
+    "payload_profile",
+    "consumer_contract_id",
+    "consumer_contract_sha256",
+    "validated_facts",
+    "validated_facts_sha256"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "descriptor_id": {
+      "const": "bgd-codec-source-build-payload-descriptor-v1"
+    },
+    "canonical_hash_contract": {
+      "const": "bgd-contract-value-canonical-json-sha256-v1"
+    },
+    "descriptor_sha256": { "$ref": "#/$defs/sha256" },
+    "qualification_only": { "const": true },
+    "promotion_evidence_eligible": { "const": false },
+    "candidate_promotion_claim": { "const": false },
+    "registry_gate_effect": { "const": "none" },
+    "satisfies_registry_payload_bridges": { "const": [] },
+    "disposition": { "const": "validated-diagnostic-source-build" },
+    "payload_profile": { "const": "bgd-avif-source-build-linux-x64-v4" },
+    "consumer_contract_id": {
+      "const": "bgd-codec-source-build-consumer-contract-set-v1"
+    },
+    "consumer_contract_sha256": { "$ref": "#/$defs/sha256" },
+    "validated_facts": { "$ref": "#/$defs/validatedFacts" },
+    "validated_facts_sha256": { "$ref": "#/$defs/sha256" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "positiveSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483648
+    },
+    "registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["registry_id", "sha256", "size_bytes"],
+      "properties": {
+        "registry_id": { "const": "bgd-codec-candidates-v1" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "$ref": "#/$defs/positiveSize" }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "candidate_record_sha256"],
+      "properties": {
+        "candidate_id": {
+          "const": "avif-libavif-1.4.2-dav1d-1.5.3-libaom-3.14.1"
+        },
+        "candidate_record_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["report_id", "schema_version", "sha256", "size_bytes"],
+      "properties": {
+        "report_id": { "const": "bgd-avif-source-build-linux-x64-v4" },
+        "schema_version": { "const": 4 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "$ref": "#/$defs/positiveSize" }
+      }
+    },
+    "inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inventory_id", "schema_version", "sha256", "size_bytes"],
+      "properties": {
+        "inventory_id": { "const": "bgd-avif-native-linux-x64-v3" },
+        "schema_version": { "const": 3 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "$ref": "#/$defs/positiveSize" }
+      }
+    },
+    "counts": {
+      "const": {
+        "artifacts": 10,
+        "clean_runs": 2,
+        "commands": 34,
+        "source_snapshots": 3
+      }
+    },
+    "runtimeProbe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size_bytes", "roundtrip_contract"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "$ref": "#/$defs/positiveSize" },
+        "roundtrip_contract": {
+          "const": "fixed-in-memory-rgba8-2x2-aom-encode-dav1d-decode-v1"
+        }
+      }
+    },
+    "negativeClaims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "all_release_targets_reproduced",
+        "candidate_promotion_claim",
+        "decoder_only_artifact_is_exact_candidate_runtime",
+        "decoder_only_parity_bridge_present",
+        "path_independent_reproducibility",
+        "promotion_eligible",
+        "transitive_host_toolchain_fully_content_addressed"
+      ],
+      "properties": {
+        "all_release_targets_reproduced": { "const": false },
+        "candidate_promotion_claim": { "const": false },
+        "decoder_only_artifact_is_exact_candidate_runtime": { "const": false },
+        "decoder_only_parity_bridge_present": { "const": false },
+        "path_independent_reproducibility": { "const": false },
+        "promotion_eligible": { "const": false },
+        "transitive_host_toolchain_fully_content_addressed": { "const": false }
+      }
+    },
+    "validatedFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "registry",
+        "candidate",
+        "target",
+        "report",
+        "inventory",
+        "counts",
+        "runtime_probe",
+        "validated_negative_claims"
+      ],
+      "properties": {
+        "registry": { "$ref": "#/$defs/registry" },
+        "candidate": { "$ref": "#/$defs/candidate" },
+        "target": { "const": "x86_64-unknown-linux-gnu" },
+        "report": { "$ref": "#/$defs/report" },
+        "inventory": { "$ref": "#/$defs/inventory" },
+        "counts": { "$ref": "#/$defs/counts" },
+        "runtime_probe": { "$ref": "#/$defs/runtimeProbe" },
+        "validated_negative_claims": { "$ref": "#/$defs/negativeClaims" }
+      }
+    }
+  }
+}

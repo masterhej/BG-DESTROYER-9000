@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bg-destroyer.invalid/schemas/metric-contract-v1.json",
+  "title": "BG Destroyer 9000 Alpha Quality Metric Contract v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "contract_id",
+    "protocol_id",
+    "inputs",
+    "metrics",
+    "derived_metrics",
+    "aggregation",
+    "promotion_policy",
+    "reference_verification",
+    "reference_vectors"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "contract_id": { "const": "bgd-alpha-quality-v1" },
+    "protocol_id": { "const": "bgd-alpha-quality-v1" },
+    "inputs": {
+      "type": "object",
+      "required": [
+        "alpha_rank",
+        "alpha_value_domain",
+        "finite_only",
+        "silent_repair",
+        "full_frame_default",
+        "region"
+      ],
+      "properties": {
+        "alpha_rank": { "const": 2 },
+        "alpha_value_domain": {
+          "const": [0.0, 1.0]
+        },
+        "finite_only": { "const": true },
+        "silent_repair": { "const": "forbidden" },
+        "full_frame_default": { "const": true },
+        "region": {
+          "type": "object",
+          "required": ["dtype", "shape", "minimum_selected_pixels"],
+          "properties": {
+            "dtype": { "const": "bool" },
+            "shape": { "const": "alpha-shape" },
+            "minimum_selected_pixels": { "const": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "sad",
+        "mse",
+        "gradient",
+        "connectivity",
+        "opaque_recall",
+        "empty_scene_false_positive"
+      ],
+      "properties": {
+        "sad": {
+          "type": "object",
+          "required": ["formula_id", "divisor"],
+          "properties": {
+            "formula_id": { "const": "sum-absolute-error" },
+            "divisor": { "const": 1000.0 }
+          },
+          "additionalProperties": false
+        },
+        "mse": {
+          "type": "object",
+          "required": ["formula_id", "normalization"],
+          "properties": {
+            "formula_id": { "const": "mean-squared-error" },
+            "normalization": { "const": "selected-pixel-count" }
+          },
+          "additionalProperties": false
+        },
+        "gradient": {
+          "type": "object",
+          "required": [
+            "formula_id",
+            "divisor",
+            "gaussian_sigma",
+            "kernel_truncation_epsilon",
+            "kernel_normalization",
+            "border_extension",
+            "region_application"
+          ],
+          "properties": {
+            "formula_id": {
+              "const": "sum-squared-gradient-magnitude-error"
+            },
+            "divisor": { "const": 1000.0 },
+            "gaussian_sigma": { "const": 1.4 },
+            "kernel_truncation_epsilon": { "const": 0.01 },
+            "kernel_normalization": { "const": "unit-l2" },
+            "border_extension": { "const": "nearest" },
+            "region_application": {
+              "const": "after-full-frame-filtering"
+            }
+          },
+          "additionalProperties": false
+        },
+        "connectivity": {
+          "type": "object",
+          "required": [
+            "formula_id",
+            "divisor",
+            "threshold_levels",
+            "component_connectivity",
+            "component_tie_break",
+            "phi_threshold",
+            "region_application"
+          ],
+          "properties": {
+            "formula_id": {
+              "const": "alpha-matting-connectivity-error"
+            },
+            "divisor": { "const": 1000.0 },
+            "threshold_levels": {
+              "const": [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+            },
+            "component_connectivity": { "const": 4 },
+            "component_tie_break": {
+              "const": "earliest-row-major-pixel"
+            },
+            "phi_threshold": { "const": 0.15 },
+            "region_application": {
+              "const": "zero-outside-before-connectivity"
+            }
+          },
+          "additionalProperties": false
+        },
+        "opaque_recall": {
+          "type": "object",
+          "required": [
+            "formula_id",
+            "ground_truth_minimum",
+            "prediction_minimum",
+            "undefined_value"
+          ],
+          "properties": {
+            "formula_id": { "const": "foreground-decision-recall" },
+            "ground_truth_minimum": { "const": 0.999999999999 },
+            "prediction_minimum": { "const": 0.5 },
+            "undefined_value": { "type": "null" }
+          },
+          "additionalProperties": false
+        },
+        "empty_scene_false_positive": {
+          "type": "object",
+          "required": [
+            "formula_id",
+            "ground_truth_maximum",
+            "prediction_minimum",
+            "undefined_value"
+          ],
+          "properties": {
+            "formula_id": {
+              "const": "foreground-decision-rate-on-background"
+            },
+            "ground_truth_maximum": { "const": 1e-12 },
+            "prediction_minimum": { "const": 0.5 },
+            "undefined_value": { "type": "null" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "derived_metrics": {
+      "type": "object",
+      "required": ["empty_scene_mean_absolute_error"],
+      "properties": {
+        "empty_scene_mean_absolute_error": {
+          "type": "object",
+          "required": ["formula_id", "sad_multiplier"],
+          "properties": {
+            "formula_id": {
+              "const": "sad-times-divisor-divided-by-pixel-count"
+            },
+            "sad_multiplier": { "const": 1000.0 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "aggregation": {
+      "type": "object",
+      "required": ["case", "source_group", "overall_gate", "category_gate"],
+      "properties": {
+        "case": { "const": "one-scalar-per-defined-metric" },
+        "source_group": { "const": "macro-mean-of-case-metrics" },
+        "overall_gate": {
+          "const": "macro-mean-of-exact-tier-source-group-sad-means"
+        },
+        "category_gate": {
+          "const": "macro-mean-of-exact-tier-source-group-sad-means-within-category"
+        }
+      },
+      "additionalProperties": false
+    },
+    "promotion_policy": {
+      "type": "object",
+      "required": [
+        "automatic_gate_evidence_tiers",
+        "required_removal_strength",
+        "group_balanced_sad",
+        "exact_tier_category_sad",
+        "absolute_guardrails"
+      ],
+      "properties": {
+        "automatic_gate_evidence_tiers": {
+          "const": ["exact-procedural-alpha", "exact-recomposited-alpha"]
+        },
+        "required_removal_strength": { "const": 50 },
+        "group_balanced_sad": {
+          "$ref": "#/$defs/groupBalancedSad"
+        },
+        "exact_tier_category_sad": {
+          "$ref": "#/$defs/categorySad"
+        },
+        "absolute_guardrails": {
+          "type": "object",
+          "required": [
+            "opaque_recall_minimum",
+            "empty_scene_false_positive_maximum",
+            "empty_scene_mean_absolute_error_maximum"
+          ],
+          "properties": {
+            "opaque_recall_minimum": { "const": 0.98 },
+            "empty_scene_false_positive_maximum": { "const": 0.001 },
+            "empty_scene_mean_absolute_error_maximum": { "const": 0.01 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "reference_verification": {
+      "type": "object",
+      "required": ["absolute_tolerance", "relative_tolerance"],
+      "properties": {
+        "absolute_tolerance": { "const": 1e-12 },
+        "relative_tolerance": { "const": 1e-12 }
+      },
+      "additionalProperties": false
+    },
+    "reference_vectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/referenceVector"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "groupBalancedSad": {
+      "type": "object",
+      "required": ["candidate_to_baseline_ratio_maximum", "denominator_floor"],
+      "properties": {
+        "candidate_to_baseline_ratio_maximum": { "const": 0.8 },
+        "denominator_floor": { "const": 1e-6 }
+      },
+      "additionalProperties": false
+    },
+    "categorySad": {
+      "type": "object",
+      "required": ["candidate_to_baseline_ratio_maximum", "denominator_floor"],
+      "properties": {
+        "candidate_to_baseline_ratio_maximum": { "const": 1.05 },
+        "denominator_floor": { "const": 1e-6 }
+      },
+      "additionalProperties": false
+    },
+    "alphaValues": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      }
+    },
+    "metricResult": {
+      "type": ["number", "null"],
+      "minimum": 0.0
+    },
+    "expectedMetrics": {
+      "type": "object",
+      "required": [
+        "sad",
+        "mse",
+        "gradient",
+        "connectivity",
+        "opaque_recall",
+        "empty_scene_false_positive"
+      ],
+      "properties": {
+        "sad": { "$ref": "#/$defs/metricResult" },
+        "mse": { "$ref": "#/$defs/metricResult" },
+        "gradient": { "$ref": "#/$defs/metricResult" },
+        "connectivity": { "$ref": "#/$defs/metricResult" },
+        "opaque_recall": { "$ref": "#/$defs/metricResult" },
+        "empty_scene_false_positive": { "$ref": "#/$defs/metricResult" }
+      },
+      "additionalProperties": false
+    },
+    "referenceVector": {
+      "type": "object",
+      "required": ["id", "shape", "ground_truth", "prediction", "expected"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$"
+        },
+        "shape": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            { "type": "integer", "minimum": 1, "maximum": 64 },
+            { "type": "integer", "minimum": 1, "maximum": 64 }
+          ],
+          "items": false
+        },
+        "ground_truth": { "$ref": "#/$defs/alphaValues" },
+        "prediction": { "$ref": "#/$defs/alphaValues" },
+        "expected": { "$ref": "#/$defs/expectedMetrics" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

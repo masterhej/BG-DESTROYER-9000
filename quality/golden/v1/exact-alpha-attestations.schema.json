@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bg-destroyer.invalid/schemas/exact-alpha-attestations-v1.json",
+  "title": "BG Destroyer 9000 exact-alpha attestation registry v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "registry_id",
+    "record_hash_contract",
+    "attestations"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "registry_id": { "const": "bgd-exact-alpha-attestations-v1" },
+    "record_hash_contract": { "const": "bgd-canonical-json-v1" },
+    "attestations": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": { "$ref": "#/$defs/attestation" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "positiveInteger": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "foregroundArtifact": {
+      "type": "object",
+      "required": [
+        "artifact_id",
+        "source_id",
+        "sha256",
+        "size_bytes",
+        "width",
+        "height",
+        "mode",
+        "exif_orientation"
+      ],
+      "properties": {
+        "artifact_id": { "$ref": "#/$defs/id" },
+        "source_id": { "$ref": "#/$defs/id" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "$ref": "#/$defs/positiveInteger" },
+        "width": { "$ref": "#/$defs/positiveInteger" },
+        "height": { "$ref": "#/$defs/positiveInteger" },
+        "mode": { "const": "RGBA" },
+        "exif_orientation": { "type": "integer", "minimum": 1, "maximum": 8 }
+      },
+      "additionalProperties": false
+    },
+    "resultAlphaArtifact": {
+      "type": "object",
+      "required": [
+        "artifact_id",
+        "sha256",
+        "size_bytes",
+        "width",
+        "height",
+        "mode"
+      ],
+      "properties": {
+        "artifact_id": { "$ref": "#/$defs/id" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "$ref": "#/$defs/positiveInteger" },
+        "width": { "$ref": "#/$defs/positiveInteger" },
+        "height": { "$ref": "#/$defs/positiveInteger" },
+        "mode": { "const": "L" }
+      },
+      "additionalProperties": false
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "immutable_revision",
+        "artifact_sha256",
+        "source_url"
+      ],
+      "properties": {
+        "name": { "type": "string", "minLength": 3 },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$"
+        },
+        "immutable_revision": { "$ref": "#/$defs/revision" },
+        "artifact_sha256": { "$ref": "#/$defs/sha256" },
+        "source_url": { "type": "string", "format": "uri", "pattern": "^https://" }
+      },
+      "additionalProperties": false
+    },
+    "sourceAlphaDerivation": {
+      "type": "object",
+      "required": ["method", "output_semantics", "tool", "recipe_sha256"],
+      "properties": {
+        "method": {
+          "enum": [
+            "controlled-synthetic-alpha",
+            "deterministic-object-id-render",
+            "deterministic-vector-coverage"
+          ]
+        },
+        "output_semantics": { "const": "exact-straight-alpha-object-coverage" },
+        "tool": { "$ref": "#/$defs/tool" },
+        "recipe_sha256": { "$ref": "#/$defs/sha256" }
+      },
+      "additionalProperties": false
+    },
+    "corpusDerivation": {
+      "type": "object",
+      "required": [
+        "method",
+        "compositor_id",
+        "recipe_contract_sha256",
+        "parameters_sha256"
+      ],
+      "properties": {
+        "method": { "const": "source-alpha-through-pinned-compositor" },
+        "compositor_id": { "const": "bgd-linear-composite-v1" },
+        "recipe_contract_sha256": { "$ref": "#/$defs/sha256" },
+        "parameters_sha256": { "$ref": "#/$defs/sha256" }
+      },
+      "additionalProperties": false
+    },
+    "sourceProvenance": {
+      "type": "object",
+      "required": [
+        "creator",
+        "source_page",
+        "immutable_source_revision",
+        "provenance_evidence_sha256",
+        "license_id",
+        "license_spdx",
+        "license_evidence_sha256",
+        "independence_statement"
+      ],
+      "properties": {
+        "creator": { "type": "string", "minLength": 3 },
+        "source_page": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "immutable_source_revision": { "$ref": "#/$defs/revision" },
+        "provenance_evidence_sha256": { "$ref": "#/$defs/sha256" },
+        "license_id": { "$ref": "#/$defs/id" },
+        "license_spdx": { "type": "string", "minLength": 3 },
+        "license_evidence_sha256": { "$ref": "#/$defs/sha256" },
+        "independence_statement": { "type": "string", "minLength": 100 }
+      },
+      "additionalProperties": false
+    },
+    "review": {
+      "type": "object",
+      "required": [
+        "reviewer_name",
+        "reviewer_affiliation",
+        "reviewer_contact",
+        "independent_of_source_creator",
+        "review_date",
+        "disposition",
+        "exactness_basis"
+      ],
+      "properties": {
+        "reviewer_name": { "type": "string", "minLength": 5 },
+        "reviewer_affiliation": { "type": "string", "minLength": 3 },
+        "reviewer_contact": { "type": "string", "minLength": 8 },
+        "independent_of_source_creator": { "const": true },
+        "review_date": { "type": "string", "format": "date" },
+        "disposition": { "const": "approved-exact-ground-truth" },
+        "exactness_basis": { "type": "string", "minLength": 180 }
+      },
+      "additionalProperties": false
+    },
+    "attestation": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "attestation_id",
+        "case_id",
+        "source_group",
+        "foreground_artifact",
+        "result_alpha_artifact",
+        "source_alpha_derivation",
+        "corpus_derivation",
+        "source_provenance",
+        "review"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "attestation_id": { "$ref": "#/$defs/id" },
+        "case_id": { "$ref": "#/$defs/id" },
+        "source_group": { "$ref": "#/$defs/id" },
+        "foreground_artifact": { "$ref": "#/$defs/foregroundArtifact" },
+        "result_alpha_artifact": { "$ref": "#/$defs/resultAlphaArtifact" },
+        "source_alpha_derivation": { "$ref": "#/$defs/sourceAlphaDerivation" },
+        "corpus_derivation": { "$ref": "#/$defs/corpusDerivation" },
+        "source_provenance": { "$ref": "#/$defs/sourceProvenance" },
+        "review": { "$ref": "#/$defs/review" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

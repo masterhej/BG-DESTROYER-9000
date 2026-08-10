@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "registry_id": "bgd-exact-alpha-attestations-v1",
+  "record_hash_contract": "bgd-canonical-json-v1",
+  "attestations": []
+}

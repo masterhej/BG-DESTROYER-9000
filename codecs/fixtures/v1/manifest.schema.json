@@ -1,0 +1,530 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/codec-fixture-manifest-v1.json",
+  "title": "BG Destroyer 9000 qualification-only codec fixture manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "qualification_only",
+    "media_storage",
+    "fixture_status",
+    "candidate_execution_contract",
+    "coverage_contract",
+    "generators",
+    "licenses",
+    "artifacts",
+    "cases"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "manifest_id": { "const": "bgd-codec-fixtures-v1" },
+    "qualification_only": { "const": true },
+    "media_storage": { "const": "external-cache-only" },
+    "fixture_status": { "$ref": "#/$defs/fixtureStatus" },
+    "candidate_execution_contract": {
+      "$ref": "#/$defs/candidateExecutionContract"
+    },
+    "coverage_contract": { "$ref": "#/$defs/coverageContract" },
+    "generators": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/generator" }
+    },
+    "licenses": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/license" }
+    },
+    "artifacts": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": { "$ref": "#/$defs/artifact" }
+    },
+    "cases": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": { "$ref": "#/$defs/case" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "pattern": "^https://[^/#]+(?:/[^#]*)?$"
+    },
+    "externalPath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*[\\\\:\\u0000]).+$"
+    },
+    "fileBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size_bytes"],
+      "properties": {
+        "path": { "$ref": "#/$defs/externalPath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        }
+      }
+    },
+    "sourceArchive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "sha256", "size_bytes"],
+      "properties": {
+        "url": { "$ref": "#/$defs/httpsUrl" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        }
+      }
+    },
+    "fixtureStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["avif_decode", "avif_encode", "heif_decode"],
+      "properties": {
+        "avif_decode": { "$ref": "#/$defs/fixtureDefinitionStatus" },
+        "avif_encode": { "$ref": "#/$defs/fixtureDefinitionStatus" },
+        "heif_decode": { "$ref": "#/$defs/fixtureDefinitionStatus" }
+      }
+    },
+    "fixtureDefinitionStatus": {
+      "enum": [
+        "incomplete",
+        "definition-complete",
+        "blocked-legal",
+        "definition-rejected"
+      ]
+    },
+    "candidateExecutionContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation_status",
+        "fixture_manifest_is_execution_evidence",
+        "fixture_definition_can_promote",
+        "pending_payload_bridges",
+        "required_descriptor_bindings",
+        "required_result_bindings"
+      ],
+      "properties": {
+        "implementation_status": {
+          "const": "contracts-implemented-runner-pending"
+        },
+        "fixture_manifest_is_execution_evidence": { "const": false },
+        "fixture_definition_can_promote": { "const": false },
+        "pending_payload_bridges": {
+          "const": [
+            "avif-encode-candidate-container-independent-decode-cross-binding"
+          ]
+        },
+        "required_descriptor_bindings": {
+          "const": [
+            "candidate-contract-sha256",
+            "candidate-record-sha256",
+            "candidate-registry-sha256",
+            "execution-options-sha256",
+            "fixture-artifact-root-sha256",
+            "fixture-manifest-sha256",
+            "producer-revision",
+            "producer-runner-sha256",
+            "producer-runtime-sha256",
+            "producer-target",
+            "producer-toolchain-sha256"
+          ]
+        },
+        "required_result_bindings": {
+          "const": [
+            "per-case-result-index-sha256",
+            "resolved-run-identity",
+            "result-artifacts-root-sha256",
+            "result-attestation-self-sha256",
+            "run-descriptor-sha256"
+          ]
+        }
+      }
+    },
+    "coverageGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accepted", "rejected"],
+      "properties": {
+        "accepted": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "rejected": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "coverageContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["avif_decode", "avif_encode", "heif_decode"],
+      "properties": {
+        "avif_decode": { "$ref": "#/$defs/coverageGroup" },
+        "avif_encode": { "$ref": "#/$defs/coverageGroup" },
+        "heif_decode": { "$ref": "#/$defs/coverageGroup" }
+      }
+    },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "generator_id",
+        "role",
+        "name",
+        "version",
+        "implementation_family",
+        "independent_of_candidate",
+        "source_url",
+        "immutable_revision",
+        "source_archive",
+        "executable",
+        "recipe",
+        "license_id"
+      ],
+      "properties": {
+        "generator_id": { "$ref": "#/$defs/id" },
+        "role": {
+          "enum": [
+            "input-container-generator",
+            "input-raster-generator",
+            "independent-reference",
+            "malformed-mutator"
+          ]
+        },
+        "name": { "type": "string", "minLength": 3 },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+        },
+        "implementation_family": { "$ref": "#/$defs/id" },
+        "independent_of_candidate": { "type": "boolean" },
+        "source_url": { "$ref": "#/$defs/httpsUrl" },
+        "immutable_revision": { "$ref": "#/$defs/revision" },
+        "source_archive": { "$ref": "#/$defs/sourceArchive" },
+        "executable": { "$ref": "#/$defs/fileBinding" },
+        "recipe": { "$ref": "#/$defs/fileBinding" },
+        "license_id": { "$ref": "#/$defs/id" }
+      }
+    },
+    "license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "license_id",
+        "spdx",
+        "license_url",
+        "source_page",
+        "evidence",
+        "distribution",
+        "review_status",
+        "reviewer_name",
+        "review_date"
+      ],
+      "properties": {
+        "license_id": { "$ref": "#/$defs/id" },
+        "spdx": { "type": "string", "minLength": 3 },
+        "license_url": { "$ref": "#/$defs/httpsUrl" },
+        "source_page": { "$ref": "#/$defs/httpsUrl" },
+        "evidence": { "$ref": "#/$defs/fileBinding" },
+        "distribution": {
+          "enum": ["redistributable", "restricted", "pending"]
+        },
+        "review_status": { "enum": ["approved", "rejected", "pending"] },
+        "reviewer_name": { "type": ["string", "null"] },
+        "review_date": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+          ]
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "role",
+        "path",
+        "sha256",
+        "size_bytes",
+        "media_type",
+        "generator_id",
+        "license_id"
+      ],
+      "properties": {
+        "artifact_id": { "$ref": "#/$defs/id" },
+        "role": {
+          "enum": [
+            "input-container",
+            "input-rgba",
+            "expected-container",
+            "expected-rgba",
+            "expected-alpha"
+          ]
+        },
+        "path": { "$ref": "#/$defs/externalPath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        },
+        "media_type": {
+          "enum": [
+            "image/avif",
+            "image/heic",
+            "image/heif",
+            "application/x-bgd-rgba8",
+            "application/x-bgd-alpha8"
+          ]
+        },
+        "generator_id": { "$ref": "#/$defs/id" },
+        "license_id": { "$ref": "#/$defs/id" }
+      }
+    },
+    "pixelFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pixel_contract",
+        "width",
+        "height",
+        "rgba_sha256",
+        "alpha_sha256",
+        "alpha_min",
+        "alpha_max",
+        "alpha_level_count",
+        "transparent_pixel_count",
+        "partial_alpha_pixel_count",
+        "opaque_pixel_count",
+        "hidden_rgb_nonzero_transparent_pixel_count",
+        "hidden_rgb_sha256",
+        "orientation_contract",
+        "color_contract",
+        "alpha_contract"
+      ],
+      "properties": {
+        "pixel_contract": {
+          "enum": ["source-straight-rgba8-v1", "oriented-straight-rgba8-v1"]
+        },
+        "width": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "rgba_sha256": { "$ref": "#/$defs/sha256" },
+        "alpha_sha256": { "$ref": "#/$defs/sha256" },
+        "alpha_min": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "alpha_max": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "alpha_level_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "transparent_pixel_count": { "type": "integer", "minimum": 0 },
+        "partial_alpha_pixel_count": { "type": "integer", "minimum": 0 },
+        "opaque_pixel_count": { "type": "integer", "minimum": 0 },
+        "hidden_rgb_nonzero_transparent_pixel_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hidden_rgb_sha256": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }]
+        },
+        "orientation_contract": { "$ref": "#/$defs/id" },
+        "color_contract": { "const": "srgb8-v1" },
+        "alpha_contract": { "const": "straight-unassociated-dirty-v1" }
+      }
+    },
+    "inputPixelFacts": {
+      "allOf": [
+        { "$ref": "#/$defs/pixelFacts" },
+        {
+          "type": "object",
+          "properties": {
+            "pixel_contract": { "const": "source-straight-rgba8-v1" },
+            "orientation_contract": { "const": "identity" }
+          }
+        }
+      ]
+    },
+    "referencePixelFacts": {
+      "allOf": [
+        { "$ref": "#/$defs/pixelFacts" },
+        {
+          "type": "object",
+          "properties": {
+            "pixel_contract": { "const": "oriented-straight-rgba8-v1" }
+          }
+        }
+      ]
+    },
+    "rejection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error_code",
+        "stage",
+        "full_decode_started",
+        "partial_output_created"
+      ],
+      "properties": {
+        "error_code": { "$ref": "#/$defs/id" },
+        "stage": {
+          "enum": ["container-probe", "decode", "encode-options", "encode"]
+        },
+        "full_decode_started": { "type": "boolean" },
+        "partial_output_created": { "const": false }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "dimensions",
+        "alpha",
+        "max_rgb_channel_delta",
+        "max_rgb_absolute_error_sum"
+      ],
+      "properties": {
+        "mode": { "enum": ["exact-rgba8", "bounded-rgb8-exact-alpha"] },
+        "dimensions": { "const": "exact" },
+        "alpha": { "const": "exact" },
+        "max_rgb_channel_delta": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "max_rgb_absolute_error_sum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 114750000000
+        }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "reference_generator_id",
+        "container_artifact_id",
+        "rgba_artifact_id",
+        "alpha_artifact_id",
+        "pixel_facts",
+        "comparison",
+        "rejection"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "decoded-rgba8",
+            "encoded-container-and-independent-rgba8",
+            "typed-rejection"
+          ]
+        },
+        "reference_generator_id": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+        },
+        "container_artifact_id": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+        },
+        "rgba_artifact_id": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+        },
+        "alpha_artifact_id": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+        },
+        "pixel_facts": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/referencePixelFacts" }
+          ]
+        },
+        "comparison": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/comparison" }]
+        },
+        "rejection": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/rejection" }]
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "gate",
+        "disposition",
+        "semantic_classes",
+        "input_artifact_id",
+        "input_pixel_facts",
+        "expected"
+      ],
+      "properties": {
+        "case_id": { "$ref": "#/$defs/id" },
+        "gate": { "enum": ["avif-decode", "avif-encode", "heif-decode"] },
+        "disposition": { "enum": ["accepted", "rejected"] },
+        "semantic_classes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "input_artifact_id": { "$ref": "#/$defs/id" },
+        "input_pixel_facts": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/inputPixelFacts" }]
+        },
+        "expected": { "$ref": "#/$defs/expected" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "gate": { "const": "avif-encode" },
+              "disposition": { "const": "accepted" }
+            },
+            "required": ["gate", "disposition"]
+          },
+          "then": {
+            "properties": {
+              "input_pixel_facts": { "$ref": "#/$defs/inputPixelFacts" }
+            }
+          },
+          "else": {
+            "properties": { "input_pixel_facts": { "type": "null" } }
+          }
+        }
+      ]
+    }
+  }
+}

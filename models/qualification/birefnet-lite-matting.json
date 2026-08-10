@@ -1,0 +1,32 @@
+{
+  "id": "birefnet-lite-matting",
+  "display_name": "BiRefNet Lite Matting (qualification only)",
+  "version": "99c33412e3f58e1f33187abdc8c435c645243690-opset17-fp32",
+  "description": "Unreleased soft-alpha quality candidate",
+  "license": "MIT-review-required",
+  "license_url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/blob/99c33412e3f58e1f33187abdc8c435c645243690/README.md",
+  "source_url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/tree/99c33412e3f58e1f33187abdc8c435c645243690",
+  "download_url": "qualification-artifact-is-not-published",
+  "filename": "birefnet-lite-matting-fp32-opset17.onnx",
+  "sha256": "9a76e3d01ae507a79e4f83a7f24a1e2760b1de1ed93fc86bca8d507c01e4419c",
+  "size_bytes": 223748620,
+  "opset": 17,
+  "input": {
+    "name": "input_image",
+    "shape": [1, 3, 1024, 1024],
+    "layout": "nchw",
+    "element_type": "float32",
+    "scale": "pixel-255",
+    "resize": "bilinear-u8",
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225]
+  },
+  "output": {
+    "index": 0,
+    "name": "alpha",
+    "shape": [1, 1, 1024, 1024],
+    "element_type": "float32",
+    "postprocess": "clamp",
+    "resize": "bilinear-f32"
+  }
+}

@@ -1,0 +1,43 @@
+/target/
+node_modules/
+/dist/
+/apps/desktop/dist/
+/apps/desktop/src-tauri/gen/
+/.idea/
+/.vscode/
+*.log
+*.tmp
+*.part
+*.py[cod]
+__pycache__/
+.DS_Store
+Thumbs.db
+
+# Signing material and local environment overrides must never be committed.
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+
+# Models are downloaded and verified at runtime.
+*.onnx
+*.ort
+models/downloads/
+
+# Model-export inputs, virtual environments, artifacts, and evidence are local.
+tools/model-export/.venv/
+tools/model-export/sources/
+tools/model-export/artifacts/
+tools/model-export/reports/
+tools/model-export/predictions/
+
+# Qualification probes are independent workspaces with their own build trees.
+tools/codec-probes/**/target/
+
+# Golden media must remain in a disjoint external cache; these guards also
+# prevent an accidental local staging directory from being committed.
+quality/golden/**/cache/
+quality/golden/**/media/

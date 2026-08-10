@@ -1,0 +1,1665 @@
+{
+  "schema_version": 1,
+  "corpus_id": "bg-destroyer-background-removal-v1",
+  "status": "draft",
+  "metric_protocol": "bgd-alpha-quality-v1",
+  "metric_contract": {
+    "id": "bgd-alpha-quality-v1",
+    "protocol_id": "bgd-alpha-quality-v1",
+    "path": "metric-contract.json",
+    "sha256": "a01abc803b56bfcb59a2282384aa6c5533affe5c311fe315698d0447f3206822",
+    "size_bytes": 5050
+  },
+  "exact_alpha_attestation_registry": {
+    "id": "bgd-exact-alpha-attestations-v1",
+    "path": "exact-alpha-attestations.json",
+    "sha256": "3a3e3079d9466dd67d4cea05cd2e160d54f1a56d6694657503b89eee665bfe2b",
+    "size_bytes": 151
+  },
+  "exact_alpha_attestations": [],
+  "catalogs": [
+    {
+      "path": "commons-catalog.json",
+      "sha256": "88272b3a5cc2d86373ac03ebeef6d9dd177a089181c0f935e81b370d0e99386c"
+    }
+  ],
+  "coverage_requirements": {
+    "minimum_cases": 60,
+    "minimum_natural_source_groups": 40,
+    "required_primary_categories": {
+      "portrait-hair": 8,
+      "fur": 6,
+      "products": 10,
+      "thin-structures": 6,
+      "translucent": 8,
+      "multiple-objects": 6,
+      "geometry-orientation": 8,
+      "empty": 4,
+      "graphics-text": 4
+    },
+    "required_exif_orientations": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "minimum_aspect_counts": {
+      "square": 20,
+      "portrait": 20,
+      "landscape": 20
+    },
+    "minimum_rgba_inputs": 12,
+    "minimum_nonopaque_rgba_inputs": 8
+  },
+  "quality_gate_requirements": {
+    "required_exact_categories": [
+      "portrait-hair",
+      "fur",
+      "products",
+      "thin-structures",
+      "translucent",
+      "multiple-objects",
+      "geometry-orientation",
+      "empty",
+      "graphics-text"
+    ],
+    "minimum_exact_recomposited_source_groups": 8
+  },
+  "licenses": [
+    {
+      "id": "bgd-generated-cc0",
+      "spdx": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "evidence_sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "creator": "BG Destroyer 9000 contributors",
+      "attribution": "BG Destroyer 9000 contributors; generated fixtures dedicated to CC0-1.0.",
+      "distribution": "redistributable",
+      "review_status": "approved",
+      "reviewer": "BG Destroyer 9000 maintainers",
+      "review_date": "2026-08-08",
+      "provenance_concerns": "No third-party media or fonts are used. The versioned generator is the complete source."
+    },
+    {
+      "id": "pymatting-lemur-cc0",
+      "spdx": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source_page": "https://github.com/pymatting/pymatting/blob/fcda1e52fdeb47d03ec2478c1aeafd0b7bd387de/README.md",
+      "evidence_sha256": "425616a3691a51d3293b41b9987c07d7ec0e6ec47d2facdc2f2906c6e4741f98",
+      "creator": "Mathias Appel",
+      "attribution": "Lemur image by Mathias Appel, dedicated to CC0-1.0; alpha supplied by the PyMatting project.",
+      "distribution": "redistributable",
+      "review_status": "approved",
+      "reviewer": "BG Destroyer 9000 maintainers",
+      "review_date": "2026-08-08",
+      "provenance_concerns": "The photograph is CC0. The included alpha is an algorithmic estimate, not independently captured ground truth."
+    }
+  ],
+  "sources": [
+    {
+      "id": "bgd-procedural-v1",
+      "kind": "generated",
+      "generator_id": "bgd-procedural-v1",
+      "recipe_contract_sha256": "be247ed16a9b339aea41bd13f43ed81745f2d4d489b0e0df596b026b3d38309a"
+    },
+    {
+      "id": "bgd-linear-composite-v1",
+      "kind": "generated",
+      "generator_id": "bgd-linear-composite-v1",
+      "recipe_contract_sha256": "8ab1d5297fa14b9329fc2774e00c70ffd9e17e2a1e82be1c921eb6ca194d8706"
+    },
+    {
+      "id": "pymatting-lemur-input",
+      "kind": "https-file",
+      "url": "https://raw.githubusercontent.com/pymatting/pymatting/fcda1e52fdeb47d03ec2478c1aeafd0b7bd387de/data/lemur/lemur.png",
+      "sha256": "9fb903eefad92f2754d6d976e652e69bb597063910b92c2f6c309d009a2065ce",
+      "size_bytes": 484709
+    },
+    {
+      "id": "pymatting-lemur-alpha",
+      "kind": "https-file",
+      "url": "https://raw.githubusercontent.com/pymatting/pymatting/fcda1e52fdeb47d03ec2478c1aeafd0b7bd387de/data/lemur/lemur_alpha.png",
+      "sha256": "a0ee3c1780c0504ecba506f3c9173f9afe4d0dcc9c1e808f003a184829f85be8",
+      "size_bytes": 43635
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "orientation-1.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-1.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 320,
+      "height": 320,
+      "exif_orientation": 1,
+      "sha256": "d4ec6e01da988e94d14602000aab00b4292e11e16abf196c5b1b79f091571bd3",
+      "size_bytes": 409766,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 201,
+      "alpha_partial_percent": 63.035156,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-1.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-1.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 320,
+      "height": 320,
+      "exif_orientation": 1,
+      "sha256": "f3861a55663606481da5ba162ebb36ed03e27570c5fdca558d35b54c3eb0d90c",
+      "size_bytes": 102793,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-2.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-2.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 320,
+      "height": 480,
+      "exif_orientation": 2,
+      "sha256": "0f7420d1c904a981904280b5d76518e7f739de1e6a18c74424854c1df30406e7",
+      "size_bytes": 614566,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 205,
+      "alpha_partial_percent": 63.044922,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-2.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-2.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 320,
+      "height": 480,
+      "exif_orientation": 1,
+      "sha256": "c08d1582454510f9fb08f5644fa5a8d78dfef6c46a8d84aaee41fd04d0d31458",
+      "size_bytes": 154158,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-3.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-3.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 480,
+      "height": 320,
+      "exif_orientation": 3,
+      "sha256": "5a1d9f406a1951b8fea6189e7104bb81148ed3d1fef632fc532c4f8429e593c5",
+      "size_bytes": 614566,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 205,
+      "alpha_partial_percent": 63.108724,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-3.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-3.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 480,
+      "height": 320,
+      "exif_orientation": 1,
+      "sha256": "c38effdb6efeef1386d7f1d26a1af335d6f292572ae79b8d9b8e525fd60243a6",
+      "size_bytes": 153998,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-4.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-4.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 384,
+      "height": 384,
+      "exif_orientation": 4,
+      "sha256": "06290b22d4a61ba8d92a20713bd3dad2b5f3b5f181b7b0a8e99c83f6c6260917",
+      "size_bytes": 589990,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 204,
+      "alpha_partial_percent": 62.956407,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-4.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-4.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 384,
+      "height": 384,
+      "exif_orientation": 1,
+      "sha256": "a1c29307fef935d0c180b06401120992a52b47b1dd33e246f9da7d25e83c42be",
+      "size_bytes": 147918,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-5.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-5.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 480,
+      "height": 320,
+      "exif_orientation": 5,
+      "sha256": "97551ad75c6e0dfced7f9caac18a5bee273173c2a27d85300967db50585e0b14",
+      "size_bytes": 614566,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 205,
+      "alpha_partial_percent": 63.108724,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-5.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-5.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 320,
+      "height": 480,
+      "exif_orientation": 1,
+      "sha256": "ad34b4276fc05a1ae35cdb21a455ad4a970fda5dd6f3f224295d21ea32bb07f7",
+      "size_bytes": 154158,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-6.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-6.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 480,
+      "height": 320,
+      "exif_orientation": 6,
+      "sha256": "91e87a174dd5173c27f932a7deccea35e803368d1bd87daf97076a3c1106d8f7",
+      "size_bytes": 614566,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 205,
+      "alpha_partial_percent": 63.108724,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-6.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-6.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 320,
+      "height": 480,
+      "exif_orientation": 1,
+      "sha256": "d24a4c7eeedeec446c652e67bb0dde3d76a6147443407a0d8da8713fa4358ae6",
+      "size_bytes": 154158,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-7.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-7.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 320,
+      "height": 480,
+      "exif_orientation": 7,
+      "sha256": "f119fcbb3134ea1e0afa94ceeb2acb187961e333fb3f79637935faf23855a20d",
+      "size_bytes": 614566,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 205,
+      "alpha_partial_percent": 63.044922,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-7.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-7.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 480,
+      "height": 320,
+      "exif_orientation": 1,
+      "sha256": "7c79b6591c52b4d5abe660b725be076dc0edb6f9a787140e4fe3c77b60ab3018",
+      "size_bytes": 153998,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-8.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/orientation-8.tiff",
+      "media_type": "image/tiff",
+      "encoded_format": "tiff",
+      "mode": "RGBA",
+      "width": 384,
+      "height": 384,
+      "exif_orientation": 8,
+      "sha256": "bc6ff113557b495e06b8b8e88d2e881baa200f212613795b7687b71abfa5b5fa",
+      "size_bytes": 589990,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 204,
+      "alpha_partial_percent": 62.956407,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "orientation-8.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/orientation-8.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 384,
+      "height": 384,
+      "exif_orientation": 1,
+      "sha256": "86082b5fda7a0e8a3f11e625e1a89414ffde2d5128aa7ad0817ebee57f788137",
+      "size_bytes": 147918,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-solid-square.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/empty-solid-square.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "ffbfdc3ef3606217579a9c29fe906cc58b84cdfc82e425237c68af42c1781b58",
+      "size_bytes": 787072,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-solid-square.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/empty-solid-square.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "b3bc543fcd7966f9bba0ec521001e4cd73a255f2c8bedb0694682904e6d77838",
+      "size_bytes": 262744,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-gradient-portrait.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/empty-gradient-portrait.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "2c7b2dfe2b51e89f59984de5bededda209ff4dad6ddd8bee0659d06900210e4b",
+      "size_bytes": 738043,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-gradient-portrait.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/empty-gradient-portrait.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "b4a9e89dae66fee7d643e4709d2c8fb892c2cee9e42c5c7e26cfe2c02d0d4314",
+      "size_bytes": 246483,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-noise-landscape.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/empty-noise-landscape.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "886dc7ce81b73683dbba551261cfdc1736576e4f384e47b49cc3c160af160fba",
+      "size_bytes": 995903,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-noise-landscape.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/empty-noise-landscape.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "48ba97f03211d76736847a79a957566403c59e36cebf406872880efdf021f270",
+      "size_bytes": 332301,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-rgba-square.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/empty-rgba-square.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGBA",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "0d37c13b91b0561d5c999389ced76c51acf6478810877e4d016de2d56d324254",
+      "size_bytes": 1049236,
+      "alpha_min": 20,
+      "alpha_max": 235,
+      "alpha_level_count": 216,
+      "alpha_partial_percent": 100.0,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "empty-rgba-square.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/empty-rgba-square.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "b3bc543fcd7966f9bba0ec521001e4cd73a255f2c8bedb0694682904e6d77838",
+      "size_bytes": 262744,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-thin-rules.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/graphics-thin-rules.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "3f03bf0ccdbf4bcef1f6e9b9efde9033ed3a77750b18029dd2ff5fa4fe5e75f4",
+      "size_bytes": 995903,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-thin-rules.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/graphics-thin-rules.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "7eb625a8d160e022f322bdda46b29e1d4760635444284496b65b217e1029ac86",
+      "size_bytes": 332301,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-counter-glyphs.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/graphics-counter-glyphs.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "2752817a8cf84ffc22a2b00a17a5f2f0d614ef881063e7921310fc37a1a652a8",
+      "size_bytes": 787072,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-counter-glyphs.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/graphics-counter-glyphs.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "8e066b759a9491021553f4230123cbdfd6e0e04fd48aac58c27a0a2f5e5d8dab",
+      "size_bytes": 262744,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-diagonal-lines.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/graphics-diagonal-lines.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "8cf4d27b89b4efb536a66dd9107c88ad8b76c9cce026b20ee5ff9e63b118b64c",
+      "size_bytes": 738043,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-diagonal-lines.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/graphics-diagonal-lines.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "c0e052c52f5a9b4ab5ff92c22e588e1725ffeca42650268ed67b0a3c8f2dbff4",
+      "size_bytes": 246483,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-many-holes.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/graphics-many-holes.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "da1c7b8d1bd1533c3c69ba7c8ef5f266817b1dea544da021e365f714a10590d5",
+      "size_bytes": 995903,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "graphics-many-holes.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/graphics-many-holes.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "217cbefe2640f52fde931f382defb4f0dd94cf58d5341163cf2b49cb8737a6ef",
+      "size_bytes": 332301,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "soft-alpha-shadow.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/soft-alpha-shadow.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGBA",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "07743f70589f30a72c7c463fc22518bbc21a7f745fd1b533f8ecf48f303b5860",
+      "size_bytes": 1327704,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 205,
+      "alpha_partial_percent": 83.374325,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "soft-alpha-shadow.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/soft-alpha-shadow.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 768,
+      "height": 432,
+      "exif_orientation": 1,
+      "sha256": "8810175694579c999e9ec3311d7b8cb62971f0d6b06041117842f5b0c5cf152d",
+      "size_bytes": 332301,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "soft-alpha-veil.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/soft-alpha-veil.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGBA",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "2579e3c070df9cada32b7bac13d3a3557f1171e3cec167e3a49d0d044adbefe4",
+      "size_bytes": 983823,
+      "alpha_min": 51,
+      "alpha_max": 217,
+      "alpha_level_count": 167,
+      "alpha_partial_percent": 100.0,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "soft-alpha-veil.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/soft-alpha-veil.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "7f7e1dc49d6d71bac417ec069893d8d7822d108514b6898d383bdefc089ae17c",
+      "size_bytes": 246483,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "multi-object-square.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/multi-object-square.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGB",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "ea1fd21ebf7f2cdb830c4413d9252bc0d30d10238ecb4297469f4a76a12940b7",
+      "size_bytes": 787072,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "multi-object-square.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/multi-object-square.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 512,
+      "height": 512,
+      "exif_orientation": 1,
+      "sha256": "992316fa0dc057083aadf246dd258c1afe040ae11721b981d4e568fe3b61dca3",
+      "size_bytes": 262744,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "frame-touch-portrait.input",
+      "role": "input",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/inputs/frame-touch-portrait.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGBA",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "3398f65ae16efa47f3591495ecd7e80f9a45d326f9ecec1678cf6e31127a7c05",
+      "size_bytes": 983823,
+      "alpha_min": 51,
+      "alpha_max": 255,
+      "alpha_level_count": 205,
+      "alpha_partial_percent": 65.675456,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "frame-touch-portrait.alpha",
+      "role": "alpha",
+      "source": "bgd-procedural-v1",
+      "cache_path": "generated/alpha/frame-touch-portrait.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 384,
+      "height": 640,
+      "exif_orientation": 1,
+      "sha256": "58235f90aa385dadae38f06688d680200da05854c3b5ad764dc51e77ad3a0675",
+      "size_bytes": 246483,
+      "license": "bgd-generated-cc0",
+      "creator": "BG Destroyer 9000 contributors",
+      "source_page": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution": "BG Destroyer 9000 contributors; generated fixture dedicated to CC0-1.0."
+    },
+    {
+      "id": "pymatting-lemur.input",
+      "role": "input",
+      "source": "pymatting-lemur-input",
+      "cache_path": "natural/pymatting-lemur/input.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "RGBA",
+      "width": 680,
+      "height": 440,
+      "exif_orientation": 1,
+      "sha256": "9fb903eefad92f2754d6d976e652e69bb597063910b92c2f6c309d009a2065ce",
+      "size_bytes": 484709,
+      "alpha_min": 255,
+      "alpha_max": 255,
+      "alpha_level_count": 1,
+      "alpha_partial_percent": 0.0,
+      "license": "pymatting-lemur-cc0",
+      "creator": "Mathias Appel",
+      "source_page": "https://github.com/pymatting/pymatting/tree/fcda1e52fdeb47d03ec2478c1aeafd0b7bd387de/data/lemur",
+      "attribution": "Lemur image by Mathias Appel (CC0-1.0); alpha supplied by PyMatting."
+    },
+    {
+      "id": "pymatting-lemur.alpha",
+      "role": "alpha",
+      "source": "pymatting-lemur-alpha",
+      "cache_path": "natural/pymatting-lemur/alpha.png",
+      "media_type": "image/png",
+      "encoded_format": "png",
+      "mode": "L",
+      "width": 680,
+      "height": 440,
+      "exif_orientation": 1,
+      "sha256": "a0ee3c1780c0504ecba506f3c9173f9afe4d0dcc9c1e808f003a184829f85be8",
+      "size_bytes": 43635,
+      "license": "pymatting-lemur-cc0",
+      "creator": "PyMatting contributors",
+      "source_page": "https://github.com/pymatting/pymatting/tree/fcda1e52fdeb47d03ec2478c1aeafd0b7bd387de/data/lemur",
+      "attribution": "Lemur image by Mathias Appel (CC0-1.0); alpha supplied by PyMatting."
+    }
+  ],
+  "cases": [
+    {
+      "id": "orientation-1",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-1.input",
+      "alpha": "orientation-1.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-1",
+        "rgba",
+        "asymmetric"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "square",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 320,
+          "height": 320,
+          "seed": 101,
+          "orientation": 1,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "orientation-2",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-2.input",
+      "alpha": "orientation-2.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-2",
+        "rgba",
+        "mirror"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "portrait",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 320,
+          "height": 480,
+          "seed": 102,
+          "orientation": 2,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "orientation-3",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-3.input",
+      "alpha": "orientation-3.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-3",
+        "rgba",
+        "rotation"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "landscape",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 480,
+          "height": 320,
+          "seed": 103,
+          "orientation": 3,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "orientation-4",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-4.input",
+      "alpha": "orientation-4.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-4",
+        "rgba",
+        "mirror"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "square",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 384,
+          "height": 384,
+          "seed": 104,
+          "orientation": 4,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "orientation-5",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-5.input",
+      "alpha": "orientation-5.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-5",
+        "rgba",
+        "transpose"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "portrait",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 480,
+          "height": 320,
+          "seed": 105,
+          "orientation": 5,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "orientation-6",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-6.input",
+      "alpha": "orientation-6.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-6",
+        "rgba",
+        "rotation"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "portrait",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 480,
+          "height": 320,
+          "seed": 106,
+          "orientation": 6,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "orientation-7",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-7.input",
+      "alpha": "orientation-7.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-7",
+        "rgba",
+        "transverse"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "landscape",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 320,
+          "height": 480,
+          "seed": 107,
+          "orientation": 7,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "orientation-8",
+      "source_group": "generated-orientation-family",
+      "input": "orientation-8.input",
+      "alpha": "orientation-8.alpha",
+      "primary_category": "geometry-orientation",
+      "tags": [
+        "exif",
+        "orientation-8",
+        "rgba",
+        "rotation"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "square",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "geometry-orientation"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "orientation-asymmetric",
+          "width": 384,
+          "height": 384,
+          "seed": 108,
+          "orientation": 8,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "empty-solid-square",
+      "source_group": "generated-empty-solid-square",
+      "input": "empty-solid-square.input",
+      "alpha": "empty-solid-square.alpha",
+      "primary_category": "empty",
+      "tags": [
+        "empty",
+        "solid-background",
+        "square"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "square",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "empty"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "empty-solid",
+          "width": 512,
+          "height": 512,
+          "seed": 201,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "empty-gradient-portrait",
+      "source_group": "generated-empty-gradient-portrait",
+      "input": "empty-gradient-portrait.input",
+      "alpha": "empty-gradient-portrait.alpha",
+      "primary_category": "empty",
+      "tags": [
+        "empty",
+        "gradient-background",
+        "portrait"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "portrait",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "empty"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "empty-gradient",
+          "width": 384,
+          "height": 640,
+          "seed": 202,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "empty-noise-landscape",
+      "source_group": "generated-empty-noise-landscape",
+      "input": "empty-noise-landscape.input",
+      "alpha": "empty-noise-landscape.alpha",
+      "primary_category": "empty",
+      "tags": [
+        "empty",
+        "textured-background",
+        "landscape"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "landscape",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "empty"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "empty-noise",
+          "width": 768,
+          "height": 432,
+          "seed": 203,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "empty-rgba-square",
+      "source_group": "generated-empty-rgba-square",
+      "input": "empty-rgba-square.input",
+      "alpha": "empty-rgba-square.alpha",
+      "primary_category": "empty",
+      "tags": [
+        "empty",
+        "rgba",
+        "source-alpha",
+        "square"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "square",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "empty"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "empty-rgba",
+          "width": 512,
+          "height": 512,
+          "seed": 204,
+          "orientation": 1,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "graphics-thin-rules",
+      "source_group": "generated-graphics-thin-rules",
+      "input": "graphics-thin-rules.input",
+      "alpha": "graphics-thin-rules.alpha",
+      "primary_category": "graphics-text",
+      "tags": [
+        "graphics",
+        "thin-structures",
+        "rules",
+        "landscape"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "landscape",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "graphics-text"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "graphics-thin-rules",
+          "width": 768,
+          "height": 432,
+          "seed": 301,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "graphics-counter-glyphs",
+      "source_group": "generated-graphics-counter-glyphs",
+      "input": "graphics-counter-glyphs.input",
+      "alpha": "graphics-counter-glyphs.alpha",
+      "primary_category": "graphics-text",
+      "tags": [
+        "graphics",
+        "text",
+        "counters",
+        "holes"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "square",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "graphics-text"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "graphics-counter-glyphs",
+          "width": 512,
+          "height": 512,
+          "seed": 302,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "graphics-diagonal-lines",
+      "source_group": "generated-graphics-diagonal-lines",
+      "input": "graphics-diagonal-lines.input",
+      "alpha": "graphics-diagonal-lines.alpha",
+      "primary_category": "graphics-text",
+      "tags": [
+        "graphics",
+        "thin-structures",
+        "diagonal",
+        "portrait"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "portrait",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "graphics-text"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "graphics-diagonal-lines",
+          "width": 384,
+          "height": 640,
+          "seed": 303,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "graphics-many-holes",
+      "source_group": "generated-graphics-many-holes",
+      "input": "graphics-many-holes.input",
+      "alpha": "graphics-many-holes.alpha",
+      "primary_category": "graphics-text",
+      "tags": [
+        "graphics",
+        "holes",
+        "multiple-components",
+        "landscape"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "landscape",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "graphics-text"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "graphics-holes",
+          "width": 768,
+          "height": 432,
+          "seed": 304,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "soft-alpha-shadow",
+      "source_group": "generated-soft-alpha-shadow",
+      "input": "soft-alpha-shadow.input",
+      "alpha": "soft-alpha-shadow.alpha",
+      "primary_category": "translucent",
+      "tags": [
+        "soft-alpha",
+        "shadow",
+        "rgba",
+        "landscape"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "landscape",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "translucent"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "soft-alpha-shadow",
+          "width": 768,
+          "height": 432,
+          "seed": 401,
+          "orientation": 1,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "soft-alpha-veil",
+      "source_group": "generated-soft-alpha-veil",
+      "input": "soft-alpha-veil.input",
+      "alpha": "soft-alpha-veil.alpha",
+      "primary_category": "translucent",
+      "tags": [
+        "soft-alpha",
+        "translucent",
+        "veil",
+        "rgba"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "portrait",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "translucent"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "soft-alpha-veil",
+          "width": 384,
+          "height": 640,
+          "seed": 402,
+          "orientation": 1,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "multi-object-square",
+      "source_group": "generated-multi-object-square",
+      "input": "multi-object-square.input",
+      "alpha": "multi-object-square.alpha",
+      "primary_category": "multiple-objects",
+      "tags": [
+        "multiple-objects",
+        "thin-structures",
+        "disconnected",
+        "square"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "square",
+      "source_mode": "RGB",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "multiple-objects"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "multi-object",
+          "width": 512,
+          "height": 512,
+          "seed": 501,
+          "orientation": 1,
+          "input_mode": "RGB"
+        }
+      }
+    },
+    {
+      "id": "frame-touch-portrait",
+      "source_group": "generated-frame-touch-portrait",
+      "input": "frame-touch-portrait.input",
+      "alpha": "frame-touch-portrait.alpha",
+      "primary_category": "multiple-objects",
+      "tags": [
+        "multiple-objects",
+        "frame-contact",
+        "thin-structures",
+        "rgba"
+      ],
+      "origin": "generated-procedural",
+      "evidence_tier": "exact-procedural-alpha",
+      "aspect": "portrait",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": true,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "multiple-objects"
+      ],
+      "generation": {
+        "parameters": {
+          "recipe": "frame-touch",
+          "width": 384,
+          "height": 640,
+          "seed": 502,
+          "orientation": 1,
+          "input_mode": "RGBA"
+        }
+      }
+    },
+    {
+      "id": "pymatting-lemur",
+      "source_group": "pymatting-lemur",
+      "input": "pymatting-lemur.input",
+      "alpha": "pymatting-lemur.alpha",
+      "primary_category": "fur",
+      "tags": [
+        "fur",
+        "soft-alpha",
+        "rgba",
+        "landscape"
+      ],
+      "origin": "natural-source",
+      "evidence_tier": "published-estimated-alpha",
+      "aspect": "landscape",
+      "source_mode": "RGBA",
+      "source_alpha_nonopaque": false,
+      "target_semantics": "final-output-alpha",
+      "evaluation_regions": [
+        "full-frame"
+      ],
+      "human_review_slices": [
+        "fur",
+        "soft-alpha"
+      ]
+    }
+  ]
+}

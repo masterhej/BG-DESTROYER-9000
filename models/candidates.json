@@ -1,0 +1,1104 @@
+{
+  "schema_version": 1,
+  "warning": "Candidate records are provenance only. A candidate must not enter manifest.json until runtime_artifact has a reproducible hash, byte size, export toolchain, current-ORT parity evidence, and approved license review.",
+  "qualification_observations": {
+    "birefnet-hr-general": {
+      "status": "not-a-v1-candidate-memory-qualification-failed",
+      "filename": "BiRefNet_HR-general-epoch_130.onnx",
+      "url": "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet_HR-general-epoch_130.onnx",
+      "release_asset_id": 225564868,
+      "sha256": "db0217e99b25e0c4f6f4dca2892ff1f7ea7aba38fb6ad84f93122a4024be536a",
+      "size_bytes": 1098928953,
+      "opset": 17,
+      "input": {
+        "name": "input_image",
+        "dtype": "float32",
+        "shape": [1, 3, 2048, 2048]
+      },
+      "output": {
+        "name": "output_image",
+        "dtype": "float32",
+        "shape": [1, 1, 2048, 2048],
+        "semantics": "raw-logits"
+      },
+      "verification": {
+        "onnxruntime": "1.28.0",
+        "provider": "CPUExecutionProvider",
+        "platform": "linux-x86_64-research-host",
+        "session_creation": "passed",
+        "full_inference": "failed-process-killed-under-memory-pressure"
+      },
+      "blocker": "Do not offer this 2K model until target-specific peak-RSS, cancellation, concurrency, and minimum-RAM gates pass."
+    }
+  },
+  "candidates": [
+    {
+      "id": "birefnet-lite-matting",
+      "role": "experimental-soft-alpha-candidate",
+      "release_status": "qualification-only-rejected-under-current-quality-and-resource-contract",
+      "upstream": {
+        "repository": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting",
+        "revision": "99c33412e3f58e1f33187abdc8c435c645243690"
+      },
+      "source_checkpoint": {
+        "filename": "model.safetensors",
+        "url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/resolve/99c33412e3f58e1f33187abdc8c435c645243690/model.safetensors?download=true",
+        "sha256": "ce8bcfc045e336322c0424a5863dcfb7e9ce8fed0a5fd4d1b2b20adf12d97243",
+        "size_bytes": 88965896,
+        "format": "safetensors"
+      },
+      "license": {
+        "spdx": "MIT",
+        "model_card": "https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting/blob/99c33412e3f58e1f33187abdc8c435c645243690/README.md",
+        "upstream_text": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/LICENSE",
+        "review_status": "required-for-weight-redistribution-and-training-data-provenance"
+      },
+      "runtime_artifact": {
+        "status": "deterministic-linux-host-export-passed; release-qualification-incomplete",
+        "recommended_filename": "birefnet-lite-matting-fp32-opset17.onnx",
+        "sha256": "9a76e3d01ae507a79e4f83a7f24a1e2760b1de1ed93fc86bca8d507c01e4419c",
+        "size_bytes": 223748620,
+        "opset": 17,
+        "precision": "float32",
+        "input": { "name": "input_image", "shape": [1, 3, 1024, 1024] },
+        "output": { "name": "alpha", "shape": [1, 1, 1024, 1024] },
+        "qualification_contract": {
+          "path": "models/qualification/birefnet-lite-matting.json",
+          "sha256": "5a679fcc74b957768f1ea320f78bbe2214f052c6059a823dd88809e0b3c020ca",
+          "size_bytes": 1190,
+          "release_runnable": false
+        },
+        "export_evidence": {
+          "pipeline": "tools/model-export",
+          "python": "3.11.11",
+          "pytorch": "2.5.1+cpu",
+          "onnx": "1.17.0",
+          "onnxruntime": "1.28.0",
+          "deform_conv2d_exporter_revision": "ed84d9114b4ab17c5e0a5dc8a412c0d57743a402",
+          "exports_compared": 3,
+          "byte_identical": true,
+          "onnx_checker": "passed",
+          "linux_rust_runtime_smoke": "passed",
+          "container_execution": "pending-no-docker-or-podman-on-qualification-host",
+          "report": "docs/model-qualification/birefnet-export.md"
+        }
+      },
+      "preprocess": {
+        "orientation": "apply-exif",
+        "color": "8-bit-srgb-rgb",
+        "geometry": "stretch-1024x1024",
+        "resize": "bilinear-u8",
+        "range": "divide-by-255",
+        "layout": "nchw",
+        "mean": [0.485, 0.456, 0.406],
+        "std": [0.229, 0.224, 0.225]
+      },
+      "postprocess": "sigmoid-in-graph; bilinear-resize-to-oriented-source; clamp-0-1; no-minmax",
+      "production_qualification_diagnostic": {
+        "status": "incomplete-and-promotion-ineligible; observed quality and resource gates failed",
+        "date": "2026-08-09",
+        "scope": "20 of 60 corpus cases; every currently materializable exact-procedural-alpha case",
+        "descriptor_sha256": "4167d76186af3ba44704c2a55b0dd5db6797152ec5ff7da3847dc36e0fc33d3b",
+        "prediction_index_sha256": "913e9131d0fe827bdb1bab959caccc5d29c9517e95526d08a47a72827cdac0e6",
+        "run_report_sha256": "c2f01204d39c2ef5fd13d4618853871b96f23028c4378535c59b085dfbfaf5db",
+        "quality_report_sha256": "e3d22472909396ae40c04108da55b856e3f4a5dd2565c6490d42961fe16dbe77",
+        "runner_sha256": "5a79d7e03e18e3edc0c832e9336f8cceb4739d0829196e3a9dee8352a5b2bd6a",
+        "producer_revision_binding": "unbound-development",
+        "runtime_source_binding": "embedded-build-metadata",
+        "exported_cases": 20,
+        "failed_exports": 0,
+        "absolute_guardrail_cases_passed": 2,
+        "peak_rss_kib": 11376132,
+        "peak_rss_gib_approx": 10.8491,
+        "wall_time_seconds": 137.161,
+        "aggregate_metrics": {
+          "sad": 48.07951779066748,
+          "mse": 0.18579679978528538,
+          "gradient": 13.966838489097118,
+          "connectivity": 47.84486522458762,
+          "opaque_recall": 0.19973938311677736,
+          "empty_scene_false_positive": 0.004084132522447082
+        },
+        "group_balanced_sad_ratio_to_u2netp": 1.920381191006679,
+        "category_sad_ratios_to_u2netp": {
+          "empty": 3.495876294036375,
+          "geometry-orientation": 30.553425667346193,
+          "graphics-text": 1.3628592356457483,
+          "multiple-objects": 2.2644752145125113,
+          "translucent": 1.701363335285936
+        },
+        "interpretation": "This exact exported Matting graph is unsuitable as a general-purpose or current specialist release: it regressed every represented category, retained very little opaque foreground, passed only two of twenty absolute case guardrails, and exceeded the 3 GiB memory ceiling by more than 3.6 times. No inference setting was weakened."
+      }
+    },
+    {
+      "id": "birefnet-general-lite-official-onnx",
+      "role": "balanced-official-onnx-candidate",
+      "release_status": "qualification-only-not-release-runnable",
+      "upstream": {
+        "repository": "https://github.com/ZhengPeng7/BiRefNet",
+        "revision": "25cb9309bacf3dde954e4584594e16e142c51de5",
+        "release_tag": "v1"
+      },
+      "source_checkpoint": {
+        "filename": "BiRefNet-general-bb_swin_v1_tiny-epoch_232.pth",
+        "url": "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-bb_swin_v1_tiny-epoch_232.pth",
+        "release_asset_id": 186298400,
+        "release_asset_updated_at": "2024-08-16T05:00:06Z",
+        "sha256": "6a1e050c6ec2697e5ed268455df544782b023acf8643ab771250979094875ab1",
+        "size_bytes": 177791685,
+        "format": "pytorch-pickle-state-dict"
+      },
+      "immutable_hugging_face_checkpoint": {
+        "repository": "https://huggingface.co/ZhengPeng7/BiRefNet_lite",
+        "revision": "224e9022586dd42a45c71352fba5425b8447c9be",
+        "model_card": "https://huggingface.co/ZhengPeng7/BiRefNet_lite/blob/224e9022586dd42a45c71352fba5425b8447c9be/README.md",
+        "filename": "model.safetensors",
+        "url": "https://huggingface.co/ZhengPeng7/BiRefNet_lite/resolve/224e9022586dd42a45c71352fba5425b8447c9be/model.safetensors?download=true",
+        "sha256": "4417d89795250e698c3cb0ae8df15743810065f646f48a694fdfa7ca052d0815",
+        "size_bytes": 177634392,
+        "format": "safetensors",
+        "license_file_at_revision": "absent",
+        "model_card_license_metadata": "absent"
+      },
+      "checkpoint_corroboration": {
+        "status": "diagnostic-only-not-export-parity",
+        "pytorch_and_safetensors_key_count": 586,
+        "same_key_set": true,
+        "byte_and_value_exact_tensor_count": 586,
+        "tensor_mismatch_count": 0,
+        "observation": "The GitHub PTH and immutable Hugging Face safetensors checkpoints contain the same 586 tensors with exact values. This identifies a matching reference checkpoint but does not prove how the official ONNX was exported."
+      },
+      "official_onnx": {
+        "filename": "BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+        "url": "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+        "release_asset_id": 186739942,
+        "release_asset_updated_at": "2024-08-18T18:18:51Z",
+        "sha256": "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+        "size_bytes": 224005088,
+        "format": "onnx",
+        "ir_version": 8,
+        "opset": 17,
+        "producer": "pytorch 2.0.1",
+        "precision": "float32",
+        "input": {
+          "name": "input_image",
+          "dtype": "float32",
+          "shape": [1, 3, 1024, 1024]
+        },
+        "output": {
+          "name": "output_image",
+          "dtype": "float32",
+          "shape": [1, 1, 1024, 1024],
+          "semantics": "raw-logits"
+        }
+      },
+      "onnx_checkpoint_corroboration": {
+        "status": "diagnostic-only-partial-initializer-match-not-numerical-parity",
+        "onnx_initializer_count": 437,
+        "same_named_checkpoint_initializer_count": 328,
+        "exact_same_named_initializer_count": 328,
+        "exact_bytes_compared": 43352288,
+        "shape_mismatch_count": 0,
+        "dtype_mismatch_count": 0,
+        "value_mismatch_count": 0,
+        "observation": "Every same-named ONNX initializer matches the source checkpoint exactly, but only 328 of 437 graph initializers share checkpoint names. This corroborates ancestry and is not a reproducible export or end-to-end PyTorch/ORT parity result."
+      },
+      "qualification_contract": {
+        "path": "models/qualification/birefnet-general-lite-official-onnx.json",
+        "sha256": "7ccda0e5738bdc27a765e8ab1a1dbef27e9fbf1dba664006013a04ba33ce2765",
+        "size_bytes": 1272,
+        "release_runnable": false
+      },
+      "runtime_verification": {
+        "status": "linux-ort-1.28-cpu-full-inference-passed; release-qualification-incomplete",
+        "onnxruntime": "1.28.0",
+        "provider": "CPUExecutionProvider",
+        "platform": "linux-x86_64-research-host",
+        "session_creation": "passed",
+        "full_inference": "passed",
+        "finite_output": true,
+        "node_domains": ["ai.onnx"],
+        "resource_probe": {
+          "status": "exploratory-linux-only-not-reference-host-gate",
+          "graph_optimization_level_3": [
+            {
+              "intra_op_threads": 8,
+              "one_image_latency_seconds": 7.36,
+              "peak_rss_gib_approx": 6.43
+            },
+            {
+              "intra_op_threads": 1,
+              "one_image_latency_seconds": 15.57,
+              "peak_rss_gib_approx": 6.42
+            }
+          ],
+          "graph_optimization_disabled_peak_rss_gib_approx": 6.45,
+          "cpu_arena_and_memory_pattern_disabled_peak_rss_gib_approx": 5.76,
+          "assessment": "Every exploratory configuration exceeded the planned under-3-GiB quality-model budget. The similar optimization-level results point to activation/workspace pressure rather than only optimized-session storage; a formal defined-host Rust benchmark is still required."
+        }
+      },
+      "production_qualification_diagnostic": {
+        "status": "incomplete-and-promotion-ineligible; candidate already misses observed exact-procedural guardrails",
+        "date": "2026-08-09",
+        "scope": "20 of 60 corpus cases; every currently materializable exact-procedural-alpha case",
+        "runner": {
+          "target": "x86_64-unknown-linux-gnu",
+          "profile": "release",
+          "artifact_sha256": "5a79d7e03e18e3edc0c832e9336f8cceb4739d0829196e3a9dee8352a5b2bd6a",
+          "artifact_size_bytes": 24224704,
+          "build_manifest_sha256": "7990d15f26d72ad33bb71c476d01abdecea54cc9e387d1d32267302ea60e663f",
+          "producer_revision_binding": "unbound-development",
+          "runtime_source_binding": "embedded-build-metadata",
+          "runtime_source_revision": "da9b5e364c465de65c49d91e696cd6485270757f",
+          "execution_provider": "CPUExecutionProvider",
+          "intra_op_threads": 8
+        },
+        "baseline": {
+          "model_id": "u2netp-human-seg",
+          "descriptor_sha256": "6c9fd2a168b7a48b727c12edc7abfb570f9b8967e913296ef439f5d13b1f7880",
+          "prediction_index_sha256": "65dc9f7a0c2a1b7d1bee30cf95a9a0ee4ee3867a2a5921115d7ac0697fa1651e",
+          "aggregate_metrics": {
+            "sad": 16.535470733204857,
+            "mse": 0.04182299863735202,
+            "gradient": 18.717407344624426,
+            "connectivity": 15.445506028863491,
+            "opaque_recall": 0.8733143071276882,
+            "empty_scene_false_positive": 0.014760037023017087
+          }
+        },
+        "candidate": {
+          "descriptor_sha256": "19704376485017a7774fa98361386fb5641eba26f9eb437389978cbd4b0e7690",
+          "prediction_index_sha256": "5a940ce93294931bea9d0c074e4237007075fabf77fa9a2a435dc62a69940037",
+          "aggregate_metrics": {
+            "sad": 6.739984817967051,
+            "mse": 0.01389431119051073,
+            "gradient": 2.8944321415272958,
+            "connectivity": 6.444499042316079,
+            "opaque_recall": 0.9999884063011754,
+            "empty_scene_false_positive": 0.006926131764102381
+          },
+          "group_balanced_sad_ratio_to_baseline": 0.3804667855088655,
+          "category_sad_ratios": {
+            "empty": 0.10919819679604767,
+            "geometry-orientation": 1.1676069367689568,
+            "graphics-text": 0.2097106751219494,
+            "multiple-objects": 0.03154669169164829,
+            "translucent": 1.0821788318536334
+          },
+          "observed_guardrail_failures": [
+            "The exact-category 1.05 maximum SAD ratio was exceeded for geometry-orientation (1.1676) and translucent (1.0822).",
+            "Absolute exact-case guardrails failed on all eight orientation cases, graphics-diagonal-lines, graphics-many-holes, soft-alpha-shadow, and soft-alpha-veil."
+          ]
+        },
+        "report_sha256": "f97ff1a5f6f6e01a42ae486887096962c7049787b4f0688ca2ea84c058b94fac",
+        "interpretation": "The candidate materially improves aggregate and graphics/text quality, including the reported private text image, but this subset is promotion-ineligible and already exposes quality regressions. Combined with roughly 6.4 GiB peak RSS, General Lite is not an acceptable Balanced release model under the current contract."
+      },
+      "license": {
+        "spdx": "MIT",
+        "model_card": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/README.md",
+        "upstream_text": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/LICENSE",
+        "upstream_text_sha256": "92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb",
+        "artifact_license_status": "author-published-release-assets-from-mit-code-repository-without-per-file-weight-license; immutable-hugging-face-revision-has-no-license-file-or-license-metadata-despite-a-license-badge",
+        "training_data_provenance_status": "conflicting-upstream-descriptions",
+        "training_data_provenance_observation": "The pinned GitHub model-zoo row describes the tiny general model as trained from a mixed DIS5K/DUTS/HRSOD/UHRSD/HRS10K/P3M/humans set, while the tensor-identical immutable Hugging Face checkpoint card says DIS-TR only. Dataset identities, terms, and the reason for this conflict require written review.",
+        "review_status": "required-for-weight-redistribution-and-training-data-provenance"
+      },
+      "preprocess": {
+        "orientation": "apply-exif",
+        "color": "8-bit-srgb-rgb",
+        "geometry": "stretch-1024x1024",
+        "resize": "bilinear-u8",
+        "range": "divide-by-255",
+        "layout": "nchw",
+        "mean": [0.485, 0.456, 0.406],
+        "std": [0.229, 0.224, 0.225]
+      },
+      "postprocess": "external-sigmoid; bilinear-resize-to-oriented-source; clamp-0-1; no-minmax; straight-alpha",
+      "private_reported_image_diagnostic": {
+        "status": "diagnostic-only-private-media-excluded-from-repository-and-automatic-quality-gates",
+        "input_label": "111.png",
+        "strength": 50,
+        "author_reference_resize": "Pillow bilinear before tensor conversion",
+        "observed_result": "All four text and rule groups were retained.",
+        "metrics": {
+          "core_text_recall_percent": 99.9436,
+          "dark_mark_recall_luma_below_150_percent": 95.8,
+          "bright_background_false_positive_alpha_at_least_128_percent": 0.00644
+        },
+        "resize_comparison": {
+          "lanczos3_u8_bright_background_false_positive_alpha_at_least_128_percent": 4.04,
+          "lanczos3_u8_observation": "Visible false-foreground cloud around the artwork.",
+          "rust_triangle_u8_observation": "Near visual match to the author-reference bilinear result, but not byte-identical to Pillow bilinear; cross-implementation parity remains required."
+        },
+        "production_rust_regression": {
+          "status": "passed-ignored-private-fixture-test",
+          "test": "crates/bg-inference/tests/private_general_lite_regression.rs",
+          "preprocessing_contract": "bg-inference-oriented-rgb-v2",
+          "input_resize": "bilinear-u8",
+          "strength": 50,
+          "dark_mark_luma_maximum": 50,
+          "alpha_retention_minimum": 128,
+          "region_recall": {
+            "headline": 0.999927,
+            "subtitle": 1.0,
+            "date": 1.0
+          },
+          "background_alpha_at_least_128_rate_luma_at_least_150": 0.005199,
+          "bright_background_alpha_at_least_128_rate_luma_at_least_220": 0.0,
+          "observation": "The exact production Rust decode, triangular bilinear preprocessing, ORT inference, float-mask resize, and source-alpha bounding retained the reported lettering. This does not override the candidate's corpus quality and resource failures."
+        }
+      },
+      "export_provenance": {
+        "status": "unresolved",
+        "official_onnx_asset_date": "2024-08-18",
+        "first_upstream_pth_to_onnx_notebook_date": "2024-08-30",
+        "notebook_at_pinned_revision": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/tutorials/BiRefNet_pth2onnx.ipynb",
+        "observation": "The export notebook was added after this ONNX asset and therefore cannot by itself identify the released build. It installs unpinned ONNX packages and clones a third-party deform-convolution exporter without a pinned revision, so the exact artifact is not reproducible from the published instructions."
+      },
+      "release_blockers": [
+        "Reproduce the official ONNX from the exact matching checkpoint with a pinned toolchain and command, or complete an explicit provenance disposition; initializer corroboration is not export proof.",
+        "Pass pre-quantization PyTorch/reference versus production Rust ORT numerical parity for portrait, landscape, square, RGB, RGBA, and EXIF-rotated inputs.",
+        "Pass production Rust ORT 1.28 session-create and one-image CPU inference on Windows x64, Linux x64, macOS arm64, and macOS x64 plus every advertised execution provider and packaged smoke test.",
+        "Pass the complete exact-alpha golden corpus and content-addressed human review, including product graphics, thin text, hair, fur, empty scenes, and source-alpha bounds.",
+        "Meet the defined-host peak-RSS, latency, cancellation, and bounded-batch resource gate; exploratory Linux peak RSS remained about 5.76-6.45 GiB and exceeded the planned under-3-GiB budget.",
+        "Obtain written approval for redistribution of the exact PTH, safetensors, and ONNX bytes and resolve the conflicting training-data descriptions and dataset terms.",
+        "Keep this candidate out of models/manifest.json and the release UI until every gate passes."
+      ]
+    },
+    {
+      "id": "birefnet-general-official-onnx",
+      "role": "precision-official-onnx-candidate",
+      "upstream": {
+        "repository": "https://github.com/ZhengPeng7/BiRefNet",
+        "revision": "25cb9309bacf3dde954e4584594e16e142c51de5",
+        "release_tag": "v1"
+      },
+      "official_onnx": {
+        "filename": "BiRefNet-general-epoch_244.onnx",
+        "url": "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-epoch_244.onnx",
+        "release_asset_id": 186740004,
+        "sha256": "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c",
+        "size_bytes": 972666916,
+        "format": "onnx",
+        "ir_version": 8,
+        "opset": 17,
+        "producer": "pytorch 2.0.1",
+        "precision": "float32",
+        "input": {
+          "name": "input_image",
+          "dtype": "float32",
+          "shape": [1, 3, 1024, 1024]
+        },
+        "output": {
+          "name": "output_image",
+          "dtype": "float32",
+          "shape": [1, 1, 1024, 1024],
+          "semantics": "raw-logits"
+        }
+      },
+      "runtime_verification": {
+        "status": "linux-ort-1.28-cpu-full-inference-passed; release-qualification-incomplete",
+        "onnxruntime": "1.28.0",
+        "provider": "CPUExecutionProvider",
+        "platform": "linux-x86_64-research-host",
+        "session_creation": "passed",
+        "full_inference": "passed",
+        "finite_output": true,
+        "node_domains": ["ai.onnx"]
+      },
+      "license": {
+        "spdx": "MIT",
+        "model_card": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/README.md",
+        "upstream_text": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/LICENSE",
+        "upstream_text_sha256": "92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb",
+        "artifact_license_status": "author-published-release-asset-from-mit-repository-without-per-file-license",
+        "review_status": "required-for-weight-redistribution-and-training-data-provenance"
+      },
+      "preprocess": {
+        "orientation": "apply-exif",
+        "color": "8-bit-srgb-rgb",
+        "geometry": "stretch-1024x1024",
+        "range": "divide-by-255",
+        "layout": "nchw",
+        "mean": [0.485, 0.456, 0.406],
+        "std": [0.229, 0.224, 0.225]
+      },
+      "postprocess": "external-sigmoid; bilinear-resize-to-oriented-source; clamp-0-1; no-minmax; straight-alpha",
+      "release_blockers": [
+        "Reproduce or otherwise approve the official release export provenance.",
+        "Pass Windows and macOS ORT 1.28 CPU tests plus every advertised execution provider.",
+        "Pass the product-graphics and thin-detail golden corpus.",
+        "Approve the approximately 973 MB download, peak-RSS, latency, cancellation, and concurrency budgets.",
+        "Approve weight redistribution and training-data provenance."
+      ]
+    },
+    {
+      "id": "birefnet-matting-official-onnx",
+      "role": "soft-alpha-official-onnx-candidate",
+      "upstream": {
+        "repository": "https://github.com/ZhengPeng7/BiRefNet",
+        "revision": "25cb9309bacf3dde954e4584594e16e142c51de5",
+        "release_tag": "v1"
+      },
+      "official_onnx": {
+        "filename": "BiRefNet-matting-epoch_100.onnx",
+        "url": "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-matting-epoch_100.onnx",
+        "release_asset_id": 202243782,
+        "sha256": "6065d27c615ea27308f5b88598dd8db116eb07436c7a323ca40d13b2866c309e",
+        "size_bytes": 972667742,
+        "format": "onnx",
+        "ir_version": 8,
+        "opset": 17,
+        "producer": "pytorch 2.0.1",
+        "precision": "float32",
+        "input": {
+          "name": "input_image",
+          "dtype": "float32",
+          "shape": [1, 3, 1024, 1024]
+        },
+        "output": {
+          "name": "output_image",
+          "dtype": "float32",
+          "shape": [1, 1, 1024, 1024],
+          "semantics": "raw-logits"
+        }
+      },
+      "runtime_verification": {
+        "status": "linux-ort-1.28-cpu-full-inference-passed; release-qualification-incomplete",
+        "onnxruntime": "1.28.0",
+        "provider": "CPUExecutionProvider",
+        "platform": "linux-x86_64-research-host",
+        "session_creation": "passed",
+        "full_inference": "passed",
+        "finite_output": true,
+        "node_domains": ["ai.onnx"]
+      },
+      "license": {
+        "spdx": "MIT",
+        "model_card": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/README.md",
+        "upstream_text": "https://github.com/ZhengPeng7/BiRefNet/blob/25cb9309bacf3dde954e4584594e16e142c51de5/LICENSE",
+        "upstream_text_sha256": "92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb",
+        "artifact_license_status": "author-published-release-asset-from-mit-repository-without-per-file-license",
+        "review_status": "required-for-weight-redistribution-and-training-data-provenance"
+      },
+      "preprocess": {
+        "orientation": "apply-exif",
+        "color": "8-bit-srgb-rgb",
+        "geometry": "stretch-1024x1024",
+        "range": "divide-by-255",
+        "layout": "nchw",
+        "mean": [0.485, 0.456, 0.406],
+        "std": [0.229, 0.224, 0.225]
+      },
+      "postprocess": "external-sigmoid; bilinear-resize-to-oriented-source; clamp-0-1; no-minmax; straight-alpha",
+      "release_blockers": [
+        "Reproduce or otherwise approve the official release export provenance.",
+        "Pass Windows and macOS ORT 1.28 CPU tests plus every advertised execution provider.",
+        "Pass the soft-alpha, product-graphics, and thin-detail golden corpus without losing solid interiors.",
+        "Approve the approximately 973 MB download, peak-RSS, latency, cancellation, and concurrency budgets.",
+        "Approve weight redistribution and training-data provenance."
+      ]
+    },
+    {
+      "id": "ben2-base",
+      "role": "rejected-before-export-balanced-candidate",
+      "release_status": "research-only-rejected-before-export-legal-provenance",
+      "research_priority": "Closed before export under the pinned Balanced preflight. Reopen only after the two named legal/provenance dispositions are recorded as approved; this is not a fallback or a release approval.",
+      "upstream": {
+        "repository": "https://huggingface.co/PramaLLC/BEN2",
+        "revision": "e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f"
+      },
+      "source_checkpoint": {
+        "filename": "model.safetensors",
+        "url": "https://huggingface.co/PramaLLC/BEN2/resolve/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/model.safetensors?download=true",
+        "sha256": "ea8b7907176a09667c86343dc7d00de6a6d871076cb90bb5f753618fd6fb3ebb",
+        "size_bytes": 380577976,
+        "format": "safetensors"
+      },
+      "upstream_onnx_reference": {
+        "filename": "BEN2_Base.onnx",
+        "url": "https://huggingface.co/PramaLLC/BEN2/resolve/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/BEN2_Base.onnx?download=true",
+        "sha256": "22cea62108ff53b7ccc20f7a008bf30494228d84b1687f29ecbe76936a998101",
+        "size_bytes": 222932053,
+        "opset": 15,
+        "warning": "Conflicting current-runtime evidence: an earlier production-Rust probe failed around the FP32/FP16 contract, while Python ONNX Runtime 1.28.0 on Linux created the session and completed inference with finite FP16 output. Revalidate in the production Rust runtime; reference only."
+      },
+      "license": {
+        "spdx": "MIT",
+        "model_card": "https://huggingface.co/PramaLLC/BEN2/blob/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/README.md",
+        "upstream_text": "https://github.com/PramaLLC/BEN2/blob/2c99a5da477b5523585bfa5c893888a6e818a8f6/LICENSE",
+        "training_data_provenance_status": "proprietary-22000-image-training-set-requires-disclosure-and-written-review",
+        "review_status": "required-for-weight-redistribution-and-proprietary-training-data-disclosure"
+      },
+      "preflight": {
+        "policy": "models/preflight/balanced-v1/policy.json",
+        "record": "models/preflight/balanced-v1/ben2-base.json",
+        "record_sha256": "c7f6a6d79e4dc0cfaff17c58dc3caf78172e25fe63fbc2609a16f343aef2a5f7",
+        "status": "blocked-before-export-at-checkpoint-redistribution-rights",
+        "date": "2026-08-10"
+      },
+      "runtime_artifact": {
+        "status": "phase-0-reexport-or-repair-required",
+        "recommended_filename": "ben2-base-fp32-opset17.onnx",
+        "sha256": null,
+        "size_bytes": null
+      },
+      "known_issues": [
+        "The published graph returns FP16 while the production removal contract requires FP32.",
+        "Official PyTorch and ONNX helpers disagree on ImageNet normalization.",
+        "Official ONNX helper swaps width and height for non-square postprocessing.",
+        "Official min-max normalization needs an epsilon and empty-scene policy.",
+        "Observed one-image PyTorch parity remains outside release limits even with ImageNet normalization (MAE 0.002605, p99 0.06521, max 0.33888)."
+      ],
+      "next_experiment": {
+        "status": "stopped-before-export; do not download, export, or benchmark BEN2 until the preflight record becomes eligible for export",
+        "ordered_steps": [
+          "Obtain named written approval for redistribution of the exact immutable checkpoint and for the disclosed proprietary-22K training-data provenance, then rerun the pinned preflight.",
+          "If either disposition is unavailable or rejected, retain this record and watch only for first-party S2DiNet artifacts; do not substitute a showcase, old FP16 graph, or undocumented export."
+        ]
+      },
+      "release_blockers": [
+        "Pinned preflight record ben2-base-balanced-preflight-2026-08-10 blocks before export: exact-checkpoint redistribution has no written approval; the proprietary-22K training-data review is consequently not run.",
+        "No reproducible FP32 runtime artifact exists; runtime SHA-256 and size remain null.",
+        "The official reference is FP16, has conflicting runtime evidence, and is outside observed parity limits.",
+        "Peak RSS, exact quality, empty-scene behavior, and all four supported targets are intentionally unmeasured for the prohibited re-export.",
+        "Keep BEN2 out of models/manifest.json and the release UI unless every model gate passes."
+      ]
+    },
+    {
+      "id": "isnet-general-use",
+      "role": "rejected-balanced-research-candidate",
+      "release_status": "research-only-rejected-before-production-qualification",
+      "upstream": {
+        "repository": "https://github.com/xuebinqin/DIS",
+        "revision": "b6764e20381f6f42a70f83fa3324181529ed1403",
+        "readme": "https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/README.md",
+        "inference": "https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/IS-Net/Inference.py",
+        "architecture": "https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/IS-Net/models/isnet.py"
+      },
+      "source_checkpoint": {
+        "filename": "isnet-general-use.pth",
+        "author_download_url": "https://drive.usercontent.google.com/download?id=1XHIzgTzY5BQHw140EDIgwIb53K659ENH&export=download&confirm=t",
+        "sha256": "9e1aafea58f0b55d0c35077e0ceade6ba1ba2bce372fd4f8f77215391f3fac13",
+        "size_bytes": 176579397,
+        "format": "pytorch-ordered-state-dict",
+        "tensor_count": 798,
+        "parameter_count": 44075702,
+        "identity_status": "Observed bytes are hash-pinned, but Google Drive is a mutable transport and the pinned README contains inconsistent later checkpoint links. An immutable author-controlled checkpoint revision is absent."
+      },
+      "rembg_reference_onnx": {
+        "status": "independent-publisher-corroboration-only-not-author-export-provenance",
+        "publisher_repository": "https://github.com/danielgatis/rembg",
+        "publisher_revision": "e14ee119f1d5f15614f520e9bcc468b749f54216",
+        "registry_source": "https://github.com/danielgatis/rembg/blob/e14ee119f1d5f15614f520e9bcc468b749f54216/rembg/sessions/dis_general_use.py",
+        "filename": "isnet-general-use.onnx",
+        "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+        "release_asset_id": 101375543,
+        "release_asset_created_at": "2023-03-29",
+        "sha256": "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
+        "md5": "fc16ebd8b0c10d971d3513d564d01e29",
+        "size_bytes": 178648008,
+        "format": "onnx",
+        "ir_version": 7,
+        "opset": 13,
+        "producer": "pytorch 1.13.1",
+        "precision": "float32",
+        "input": {
+          "name": "input_image",
+          "dtype": "float32",
+          "shape": [1, 3, 1024, 1024]
+        },
+        "outputs": {
+          "count": 12,
+          "primary": {
+            "name": "output_image",
+            "dtype": "float32",
+            "shape": [1, 1, 1024, 1024],
+            "semantics": "sigmoid-alpha"
+          },
+          "observation": "The graph retains side and feature outputs that production does not need."
+        },
+        "graph": {
+          "node_count": 643,
+          "initializer_count": 238,
+          "node_domains": ["ai.onnx"]
+        },
+        "contract_mismatch": "Current rembg preprocessing uses Lanczos and divides by the resized image maximum; the author reference uses torch bilinear float resize, uint8 truncation, and division by 255."
+      },
+      "exploratory_fp32_export": {
+        "status": "three-byte-identical-linux-host-exports-passed-but-candidate-quality-and-license-rejected",
+        "promotion_eligible": false,
+        "artifact_retained_in_repository": false,
+        "recommended_filename": "isnet-general-use-primary-fp32-opset17.onnx",
+        "sha256": "03edb446375f76deb972aee5bda2795f6ffc51bc86b47d9edc20f84f74d2bd7e",
+        "size_bytes": 176123601,
+        "format": "onnx",
+        "ir_version": 8,
+        "opset": 17,
+        "producer": "pytorch 2.5.1",
+        "precision": "float32",
+        "input": {
+          "name": "input_image",
+          "dtype": "float32",
+          "shape": [1, 3, 1024, 1024]
+        },
+        "output": {
+          "name": "output_image",
+          "dtype": "float32",
+          "shape": [1, 1, 1024, 1024],
+          "semantics": "sigmoid-alpha-final-prediction-only"
+        },
+        "graph": {
+          "node_count": 593,
+          "initializer_count": 228,
+          "node_domains": ["ai.onnx"]
+        },
+        "toolchain": {
+          "python": "3.11.11",
+          "pytorch": "2.5.1+cpu",
+          "onnx": "1.17.0",
+          "onnxruntime": "1.28.0"
+        },
+        "export_contract": {
+          "invocation": "uv run --project tools/model-export python <ephemeral-here-doc-exporter>",
+          "checkpoint_load": "torch.load(..., map_location='cpu', weights_only=True); ISNetDIS.load_state_dict(..., strict=True); eval()",
+          "wrapper": "nn.Module attribute must be named self.net; forward returns self.net(x)[0][0]",
+          "dummy_input": "torch.zeros((1,3,1024,1024), dtype=torch.float32)",
+          "torch_onnx_export_arguments": {
+            "export_params": true,
+            "opset_version": 17,
+            "do_constant_folding": true,
+            "input_names": ["input_image"],
+            "output_names": ["output_image"],
+            "dynamic_axes": null,
+            "dynamo": false
+          },
+          "serialization_observation": "Changing the wrapper attribute from self.net changes serialized node names and the file hash; the recorded identity uses self.net."
+        },
+        "exports_compared": 3,
+        "byte_identical": true,
+        "onnx_checker": "passed",
+        "release_provenance_limit": "The exporter was an ephemeral research command rather than a checked-in locked pipeline, so this remains diagnostic even apart from the observed rejection."
+      },
+      "author_preprocess": {
+        "orientation": "The application would need to apply EXIF orientation first; the author's simple script does not implement EXIF handling.",
+        "color": "RGB input expected",
+        "geometry": "stretch-1024x1024",
+        "resize": "torch bilinear on float pixel values with align_corners false, then truncate to uint8",
+        "range": "divide-by-255",
+        "layout": "nchw",
+        "mean": [0.5, 0.5, 0.5],
+        "std": [1.0, 1.0, 1.0]
+      },
+      "author_postprocess": {
+        "prediction": "primary embedded-sigmoid output",
+        "resize": "float32 bilinear to oriented source height and width",
+        "normalization": "per-image-minmax-without-epsilon",
+        "quantization": "uint8 after normalization",
+        "application_requirement": "Any product integration must additionally clamp and bound final alpha by source alpha without changing source RGB."
+      },
+      "private_reported_image_diagnostic": {
+        "status": "diagnostic-only-private-media-excluded-from-repository-and-automatic-quality-gates",
+        "input_label": "111.png",
+        "input_sha256": "287e8ca214867716fa7b4e17367db03a9094c3aeb35544768dbf2667f1201ba6",
+        "input_dimensions": [771, 302],
+        "strength": 50,
+        "observed_result": "All four lettering and rule groups were retained visually.",
+        "alpha_at_least_128_recall_by_source_luma_maximum": {
+          "80": 0.9913096580232995,
+          "100": 0.9806131460532402,
+          "120": 0.9694756479974597,
+          "150": 0.9212537664437422
+        },
+        "observation": "This narrow success did not predict exact-corpus quality and must never be treated as promotion evidence."
+      },
+      "numerical_parity_diagnostic": {
+        "status": "one-private-image-only-not-release-parity",
+        "pytorch_to_exploratory_onnx": {
+          "mae": 3.8864e-8,
+          "p99_9": 8.9407e-7,
+          "maximum": 2.5332e-6
+        },
+        "pytorch_to_rembg_reference_onnx": {
+          "mae": 3.7525e-8,
+          "p99_9": 7.7486e-7,
+          "maximum": 1.81794e-6
+        },
+        "missing": "Portrait, landscape, square, RGB, RGBA, and EXIF-rotated parity in the production Rust pipeline was not run because quality and legal preflight already rejected the candidate."
+      },
+      "runtime_diagnostic": {
+        "status": "exploratory-python-ort-linux-only-not-production-rust-or-platform-evidence",
+        "onnxruntime": "1.28.0",
+        "provider": "CPUExecutionProvider",
+        "platform": "linux-x86_64-research-host",
+        "session_creation": "passed",
+        "full_inference": "passed",
+        "private_image_inference_seconds_approx": 1.082,
+        "private_image_peak_rss_mib_approx": 1049.2,
+        "zero_tensor_peak_rss_mib_approx": 944.9,
+        "warm_exact_case_inference_seconds_observed_range": [0.63, 1.02],
+        "assessment": "The isolated Linux diagnostic fit below 3 GiB, but no production Rust or supported-target resource gate was attempted after quality rejection."
+      },
+      "exact_procedural_diagnostic": {
+        "status": "direct-python-ort-diagnostic-rejected; no-content-addressed-isnet-prediction-index; promotion-ineligible",
+        "date": "2026-08-09",
+        "scope": "All 20 currently materializable exact-procedural-alpha cases",
+        "corpus_manifest_sha256": "1de6213b9c6fa7eef9e199338998f05c6ae22f546bba723a511b26b5e3467c59",
+        "preprocessing": "Repository orientation decoder followed by the author float-bilinear-to-u8 input contract",
+        "postprocessing": "Author float bilinear output resize and per-image min-max followed by source-alpha bounding",
+        "aggregate_metrics": {
+          "sad": 16.978269794132515,
+          "mse": 0.0510349561301092,
+          "gradient": 17.60236754537273,
+          "connectivity": 16.960337222388905,
+          "opaque_recall": 0.8018988342510389,
+          "empty_scene_false_positive": 0.019640629450401566
+        },
+        "selected_guardrail_failures": [
+          "empty-gradient-portrait foreground-decision false-positive rate was 0.05373942057291667 against the 0.001 maximum; its raw model output range was only 0.0 to 0.02039019763469696 and author min-max amplified the residual variation.",
+          "frame-touch-portrait opaque recall was 0.029695575892645456 against the 0.98 minimum.",
+          "graphics-diagonal-lines opaque recall was 0.0.",
+          "multi-object-square opaque recall was 0.9092342961944062.",
+          "orientation-1 opaque recall was 0.5629028849202156 and orientation-5 was 0.566751963293038.",
+          "graphics-counter-glyphs background false-positive rate was 0.061207486229472786 and graphics-many-holes was 0.2770384254920337."
+        ],
+        "clamp_only_comparison": {
+          "status": "diagnostic-alternative-not-an-author-baseline-and-not-a-promotion-workaround",
+          "aggregate_metrics": {
+            "sad": 16.649292271998988,
+            "mse": 0.051651357807476914,
+            "gradient": 17.691493319540868,
+            "connectivity": 16.646789720437614,
+            "opaque_recall": 0.801109004187939,
+            "empty_scene_false_positive": 0.01695140275574393
+          },
+          "observation": "Clamp-only eliminated foreground decisions on all four true empty fixtures but left the decisive frame-touch, diagonal-line, multi-object, orientation, and graphics failures. No cosmetic output policy rescues this candidate under the current gate."
+        },
+        "automatic_gate_outcome": "rejected-before-formal-qualification"
+      },
+      "license": {
+        "code_spdx": "Apache-2.0",
+        "code_license": "https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/LICENSE.md",
+        "code_license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "readme_scope_observation": "The pinned README says the code and evaluation metric use Apache-2.0; it does not explicitly grant that license for the general-use checkpoint.",
+        "checkpoint_redistribution_status": "no-explicit-weight-grant-found",
+        "training_data_provenance_status": "exact-general-use-training-set-undisclosed",
+        "dis5k_terms": "https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/DIS5K-Dataset-Terms-of-Use.pdf",
+        "dis5k_terms_sha256": "d509ad2249225d698921e1e4ce5497ca2d987cb7cc476b81c3b3094b26b9af96",
+        "dis5k_terms_observation": "The dataset terms limit use to noncommercial research or education, prohibit commercial use even after processing without permission, and prohibit distribution of the processed database. Whether those terms govern the checkpoint requires written legal/rightsholder review rather than assumption.",
+        "review_status": "weight-redistribution-and-training-data-review-required-but-quality-already-rejected"
+      },
+      "disposition": "Reject IS-Net General Use as the Balanced release candidate. Preserve the artifact, export, parity, private-image, resource, and negative exact-case facts only to prevent repeating a misleading single-image preflight.",
+      "release_blockers": [
+        "Observed exact-procedural quality fails multiple non-negotiable completeness, graphics, orientation, and empty-scene guardrails under both author min-max and diagnostic clamp-only policies.",
+        "The checkpoint lacks an immutable author-controlled source identity and explicit weight redistribution grant.",
+        "The exact general-use training set is undisclosed and DIS5K carries noncommercial dataset terms requiring written review if applicable.",
+        "No production Rust, complete-corpus, human-review, or four-target evidence exists because the candidate was rejected at preflight.",
+        "Keep all IS-Net artifacts out of models/manifest.json and the release UI."
+      ]
+    },
+    {
+      "id": "u2net-full-rembg-reference",
+      "role": "rejected-balanced-resource-fit-reference",
+      "release_status": "research-only-rejected-on-private-text-regression-and-incomplete-provenance",
+      "upstream": {
+        "repository": "https://github.com/xuebinqin/U-2-Net",
+        "revision": "ac7e1c817ecab7c7dff5ce6b1abba61cd213ff29"
+      },
+      "source_checkpoint": {
+        "status": "not-frozen-for-this-observation",
+        "observation": "The upstream repository links mutable hosted checkpoints, but this research pass did not establish an immutable source checkpoint SHA-256/size or a reproducible conversion chain for the rembg graph."
+      },
+      "rembg_reference_onnx": {
+        "publisher_repository": "https://github.com/danielgatis/rembg",
+        "publisher_revision": "e14ee119f1d5f15614f520e9bcc468b749f54216",
+        "registry_source": "https://github.com/danielgatis/rembg/blob/e14ee119f1d5f15614f520e9bcc468b749f54216/rembg/sessions/u2net.py",
+        "filename": "u2net.onnx",
+        "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx",
+        "release_asset_id": 85857932,
+        "release_asset_created_at": "2022-11-24",
+        "sha256": "8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491",
+        "size_bytes": 175997641,
+        "format": "onnx",
+        "opset": 11,
+        "producer": "pytorch 1.9",
+        "precision": "float32",
+        "input": {
+          "dtype": "float32",
+          "shape": [1, 3, 320, 320]
+        },
+        "outputs": {
+          "count": 7,
+          "semantics": "embedded-sigmoid-masks; output-index-0-primary"
+        },
+        "node_domains": ["ai.onnx"]
+      },
+      "diagnostic_contract": {
+        "preprocess": "Current rembg 320x320 Lanczos RGB path, divide by resized-image maximum with minimum divisor 1e-6, then ImageNet mean/std.",
+        "postprocess": "Primary output, per-image min-max, uint8 mask, Lanczos resize to source dimensions.",
+        "status": "research proxy, not a new production qualification contract"
+      },
+      "runtime_diagnostic": {
+        "status": "exploratory-python-ort-linux-only",
+        "onnxruntime": "1.28.0",
+        "provider": "CPUExecutionProvider",
+        "session_creation_seconds_approx": 0.389,
+        "one_image_inference_seconds_approx": 0.268,
+        "peak_rss_mib_approx": 726.3,
+        "assessment": "The reference fits the provisional resource envelope, but resource fit cannot override observed quality failure."
+      },
+      "private_reported_image_diagnostic": {
+        "status": "diagnostic-only-private-media-excluded-from-repository-and-automatic-quality-gates",
+        "input_label": "111.png",
+        "input_sha256": "287e8ca214867716fa7b4e17367db03a9094c3aeb35544768dbf2667f1201ba6",
+        "observed_result": "The mask selected a large cloudy rectangular band and deleted or strongly attenuated lettering.",
+        "alpha_at_least_128_recall_by_source_luma_maximum": {
+          "80": 0.851,
+          "150": 0.8208
+        },
+        "assessment": "Reject as a Balanced answer to the user's defining false-deletion regression."
+      },
+      "license": {
+        "code_spdx": "Apache-2.0",
+        "code_license": "https://github.com/xuebinqin/U-2-Net/blob/ac7e1c817ecab7c7dff5ce6b1abba61cd213ff29/LICENSE",
+        "code_license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "weight_redistribution_status": "not-established-by-the-code-license-or-rembg-mirror",
+        "training_data_provenance_status": "requires-written-review"
+      },
+      "disposition": "Reject U2Net full as the Balanced model. Do not spend a formal quality run merely because the graph is small enough; it already misses the reported text regression and lacks the complete source/export chain.",
+      "release_blockers": [
+        "The private reported-banner diagnostic shows material foreground deletion.",
+        "Immutable source checkpoint and reproducible ONNX export provenance are absent for the tested rembg graph.",
+        "Weight redistribution, training-data provenance, complete-corpus quality, parity, and supported-target evidence are incomplete.",
+        "Keep this reference out of models/manifest.json and the release UI."
+      ]
+    },
+    {
+      "id": "s2dinet-watchlist",
+      "role": "future-lightweight-general-model-watchlist",
+      "release_status": "paper-only-no-runnable-artifact",
+      "paper": {
+        "title": "S2DiNet: Towards lightweight and fast high-resolution dichotomous image segmentation",
+        "authors": [
+          "Shuhan Chen",
+          "Haonan Tang",
+          "Yuan Huang",
+          "Lifeng Zhang",
+          "Xuelong Hu"
+        ],
+        "doi": "10.1016/j.patcog.2025.111506",
+        "url": "https://www.sciencedirect.com/science/article/pii/S0031320325001669",
+        "publication": "Pattern Recognition 164 (2025) 111506"
+      },
+      "paper_claims": {
+        "architecture": "shared-weight ResNet18 design",
+        "model_size_megabytes": 48.7,
+        "frames_per_second": 26.3,
+        "training_data_includes": ["DIS5K"],
+        "status": "publisher claims not independently reproduced"
+      },
+      "artifact_search": {
+        "status": "no-usable-first-party-code-checkpoint-or-onnx-located-as-of-2026-08-09",
+        "indexed_code_url": "https://github.com/Snowfallingplum/FPMT",
+        "indexed_code_observation": "The located paper-indexed URL is an unrelated makeup-transfer repository and cannot establish S2DiNet source or weights.",
+        "runtime_artifact": "absent",
+        "source_checkpoint": "absent"
+      },
+      "license": {
+        "code_status": "unknown-no-code-release",
+        "weight_status": "unknown-no-checkpoint-release",
+        "training_data_observation": "The paper reports DIS5K use; the pinned DIS5K terms are noncommercial and require written review for any future checkpoint.",
+        "dis5k_terms": "https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/DIS5K-Dataset-Terms-of-Use.pdf"
+      },
+      "watch_trigger": "Reconsider only after the authors publish first-party immutable checkpoint bytes, a source/export recipe, and clear weight/training-data licensing. Do not reconstruct a paper model and call it upstream-equivalent."
+    },
+    {
+      "id": "withoutbg-snap",
+      "role": "compact-multistage-provenance-inquiry",
+      "release_status": "research-only-not-runnable-until-source-export-and-training-provenance-are-frozen",
+      "upstream": {
+        "repository": "https://huggingface.co/withoutbg/snap",
+        "revision": "284b65c2e13c213a814d09cb5126441c14ff2598",
+        "model_card": "https://huggingface.co/withoutbg/snap/blob/284b65c2e13c213a814d09cb5126441c14ff2598/README.md"
+      },
+      "published_onnx_pipeline": {
+        "total_size_bytes": 140279407,
+        "precision": "float32",
+        "artifacts": [
+          {
+            "filename": "depth_anything_v2_vits_slim.onnx",
+            "url": "https://huggingface.co/withoutbg/snap/resolve/284b65c2e13c213a814d09cb5126441c14ff2598/depth_anything_v2_vits_slim.onnx?download=true",
+            "sha256": "396bc234301510f59fd45ada24cbb72cdc7cf201f6578dfce76f42b67bc609f7",
+            "size_bytes": 98985353,
+            "publisher_contract": "RGB 518x518 to inverse depth"
+          },
+          {
+            "filename": "snap_matting_0.1.0.onnx",
+            "url": "https://huggingface.co/withoutbg/snap/resolve/284b65c2e13c213a814d09cb5126441c14ff2598/snap_matting_0.1.0.onnx?download=true",
+            "sha256": "094d9b674939cf0f75edc1ddb768a786345205564e01a727f017a5457335197d",
+            "size_bytes": 26831092,
+            "publisher_contract": "RGBD 256x256 to initial alpha"
+          },
+          {
+            "filename": "snap_refiner_0.1.0.onnx",
+            "url": "https://huggingface.co/withoutbg/snap/resolve/284b65c2e13c213a814d09cb5126441c14ff2598/snap_refiner_0.1.0.onnx?download=true",
+            "sha256": "9c10a55fcb01f871b35acc5db03dc30a8c92a15c0e445d4d8ba3c8f4da3c3a80",
+            "size_bytes": 14462962,
+            "publisher_contract": "RGB plus depth plus initial alpha at original resolution to refined alpha"
+          }
+        ],
+        "contract_status": "Model-card summary only; exact graph input/output names, dynamic axes, normalization, resize, and output activation have not been frozen for this project.",
+        "release_runnable": false
+      },
+      "license": {
+        "model_card_spdx": "Apache-2.0",
+        "model_card_claim": "The publisher labels all three Snap artifacts Apache-2.0 and free for commercial and noncommercial use.",
+        "depth_component": "Depth Anything V2 ViT-S, publisher-declared Apache-2.0",
+        "review_status": "human-verification-required-for-exact-artifacts-and-training-data"
+      },
+      "provenance_gaps": [
+        "No current first-party source checkpoint identities or reproducible export commands were located for the matting and refiner artifacts.",
+        "The model card links an older withoutbg/withoutbg source location that was unavailable or renamed during review.",
+        "The matting and refiner training datasets and their redistribution/provenance review are not disclosed in the immutable card.",
+        "The original-resolution refiner requires a fixed maximum dimension or a tested tiling contract before it can satisfy the bounded full-image memory policy.",
+        "No production Rust ORT 1.28, parity, quality, resource, cancellation, or supported-target evidence exists."
+      ],
+      "next_action": "Ask the publisher for immutable source checkpoints, exact training provenance, a pinned three-graph export recipe, and the intended bounded refiner contract before downloading or integrating the pipeline."
+    },
+    {
+      "id": "s3od-dinov3",
+      "role": "hard-rejected-custom-license-and-oversize-research-model",
+      "release_status": "rejected-under-open-weight-license-and-runtime-contract",
+      "upstream": {
+        "repository": "https://github.com/KupynOrest/s3od",
+        "revision": "11385423e8d04d78b19e71cb166971b79c49f4fe",
+        "code_license": "https://github.com/KupynOrest/s3od/blob/11385423e8d04d78b19e71cb166971b79c49f4fe/LICENSE",
+        "code_license_sha256": "bcb7a447f69786d759db6f89845c2ecc7f525d0095916790769c6b67f22e518d"
+      },
+      "published_checkpoints": [
+        {
+          "variant": "default",
+          "repository": "https://huggingface.co/okupyn/s3od",
+          "revision": "4e4a6c2a97859b318a60bf3d707c03a7d07242a1",
+          "filename": "s3od.pt",
+          "url": "https://huggingface.co/okupyn/s3od/resolve/4e4a6c2a97859b318a60bf3d707c03a7d07242a1/s3od.pt?download=true",
+          "sha256": "4501d915a37a5fbd06fd745e0185459e811fd02b0fd3b5afe78913e8ccfecb8c",
+          "size_bytes": 464526126,
+          "training": "140K synthetic images followed by real benchmark fine-tuning including DUTS, DIS5K, and HR-SOD"
+        },
+        {
+          "variant": "synthetic-only",
+          "repository": "https://huggingface.co/okupyn/s3od-synth",
+          "revision": "4b40ce663c31fdfbb446a347282960033e624b4d",
+          "filename": "s3od.pt",
+          "url": "https://huggingface.co/okupyn/s3od-synth/resolve/4b40ce663c31fdfbb446a347282960033e624b4d/s3od.pt?download=true",
+          "sha256": "c67f26415ad5493edaac48c8f2a08fecb1d9933aed2ed473e8ad713b93b8e5f3",
+          "size_bytes": 464526126,
+          "training": "publisher-declared synthetic-only segmentation data"
+        }
+      ],
+      "architecture": {
+        "input_size": 1024,
+        "model": "DPT segmentation head with DINOv3 ViT-Base encoder",
+        "outputs": "three masks plus predicted IoU selection",
+        "official_onnx": "absent"
+      },
+      "license": {
+        "code_spdx": "MIT",
+        "checkpoint_card_license": "MIT-declared",
+        "embedded_backbone": "DINOv3",
+        "dinov3_license": "https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md",
+        "disposition": "The checkpoint includes DINOv3 parameters governed by Meta's custom license and use restrictions. A permissive surrounding code/card label does not replace those terms."
+      },
+      "rejection_reasons": [
+        "The custom-use-restricted DINOv3 weight license conflicts with the repository policy rejecting custom-use-restricted model dependencies.",
+        "Both reviewed checkpoints are 464,526,126 bytes before a reproducible FP32 ONNX export and exceed the preferred 300 MB model budget.",
+        "No upstream ONNX, deterministic export, current production Rust ORT, under-3-GiB resource, parity, or supported-target evidence exists.",
+        "The default checkpoint additionally inherits unresolved terms from multiple real academic training datasets."
+      ]
+    },
+    {
+      "id": "withoutbg-openweights-v10",
+      "role": "hard-rejected-composite-custom-license-onnx",
+      "release_status": "rejected-under-custom-use-restricted-weight-policy",
+      "upstream": {
+        "repository": "https://huggingface.co/withoutbg/withoutbg-openweights-onnx",
+        "revision": "cfae4da1ee09b27c45af2af2096d4d14721508ba",
+        "model_card": "https://huggingface.co/withoutbg/withoutbg-openweights-onnx/blob/cfae4da1ee09b27c45af2af2096d4d14721508ba/README.md"
+      },
+      "published_onnx": {
+        "filename": "withoutbg-open-weights.onnx",
+        "url": "https://huggingface.co/withoutbg/withoutbg-openweights-onnx/resolve/cfae4da1ee09b27c45af2af2096d4d14721508ba/withoutbg-open-weights.onnx?download=true",
+        "sha256": "29930e48e9d5ecc56d6486c53c35a4c1470566c2a3359fa180b08c8d3c34ef0f",
+        "size_bytes": 454497726,
+        "format": "onnx",
+        "opset": 18,
+        "precision": "float32",
+        "publisher_contract": {
+          "input": {
+            "name": "rgb",
+            "shape": [1, 3, 448, 448],
+            "range": [0, 1]
+          },
+          "output": {
+            "name": "alpha",
+            "shape": [1, 1, 448, 448],
+            "range": [0, 1]
+          },
+          "geometry": "preserve-aspect letterbox at top-left to 448 square, crop output padding, resize alpha to source"
+        },
+        "architecture": "Depth Anything V2 ViT-S plus DINOv3 ConvNeXt-Base fused matting head",
+        "release_runnable": false
+      },
+      "license": {
+        "canonical_url": "https://withoutbg.com/open-model/license",
+        "publisher_spdx_expression": "Apache-2.0 AND LicenseRef-DINOv3",
+        "withoutbg_portions": "Apache-2.0",
+        "embedded_dinov3_portions": "Meta DINOv3 License",
+        "dinov3_license": "https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md",
+        "observation": "The publisher explicitly says DINOv3 terms continue to govern the embedded backbone and derivatives when the combined model is used or redistributed."
+      },
+      "rejection_reasons": [
+        "The embedded DINOv3 custom-use-restricted license conflicts with repository policy; Apache-2.0 applies only to withoutBG-authored portions.",
+        "The 454,497,726-byte graph exceeds the preferred 300 MB model budget while offering only a fixed 448-pixel canvas.",
+        "No production Rust ORT, parity, exact-quality, resource, or four-target package evidence was attempted after the license rejection."
+      ]
+    },
+    {
+      "id": "bria-rmbg-noncommercial-family",
+      "role": "hard-rejected-noncommercial-model-family",
+      "release_status": "rejected-under-noncommercial-license-policy",
+      "variants": [
+        {
+          "id": "rmbg-1.4",
+          "repository": "https://huggingface.co/briaai/RMBG-1.4",
+          "revision": "2ceba5a5efaec153162aedea169f76caf9b46cf8",
+          "model_card": "https://huggingface.co/briaai/RMBG-1.4/blob/2ceba5a5efaec153162aedea169f76caf9b46cf8/README.md",
+          "filename": "model.safetensors",
+          "url": "https://huggingface.co/briaai/RMBG-1.4/resolve/2ceba5a5efaec153162aedea169f76caf9b46cf8/model.safetensors?download=true",
+          "sha256": "46ef7fe46f2ae284d8f1aaa24bfa5fca5ef25a34e2c7caa890a0029eb100e87f",
+          "size_bytes": 176381984,
+          "license": "BRIA RMBG 1.4 custom source-available noncommercial terms; commercial use requires a separate agreement",
+          "license_url": "https://bria.ai/bria-huggingface-model-license-agreement/"
+        },
+        {
+          "id": "rmbg-2.0",
+          "repository": "https://huggingface.co/briaai/RMBG-2.0",
+          "revision": "5df4c9c76d8170882c34f6986e848ee07fd0ba43",
+          "access": "gated-auto",
+          "filename": "model.safetensors",
+          "url": "https://huggingface.co/briaai/RMBG-2.0/resolve/5df4c9c76d8170882c34f6986e848ee07fd0ba43/model.safetensors?download=true",
+          "sha256": "566ed80c3d95f87ada6864d4cbe2290a1c5eb1c7bb0b123e984f60f76b02c3a7",
+          "size_bytes": 884878856,
+          "license": "CC-BY-NC-4.0-declared noncommercial gated weights",
+          "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.en"
+        }
+      ],
+      "rejection_reasons": [
+        "Both variants restrict the reviewed weights to noncommercial use absent a separate commercial agreement.",
+        "Noncommercial or separately negotiated proprietary weights do not satisfy this application's open-source/open-weight release contract.",
+        "No export or runtime work is justified while the license is an explicit hard rejection."
+      ]
+    }
+  ]
+}

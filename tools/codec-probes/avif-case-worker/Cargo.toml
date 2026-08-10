@@ -1,0 +1,26 @@
+[package]
+name = "bg-avif-case-worker"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+license = "MIT"
+description = "Qualification-only bounded AVIF single-case protocol foundation"
+build = "build.rs"
+
+[[bin]]
+name = "bg-avif-case-worker"
+path = "src/main.rs"
+required-features = ["native-worker"]
+
+[features]
+default = []
+native-worker = ["dep:avif_libavif", "dep:avif_libavif_aom"]
+
+[dependencies]
+sha2 = { version = "=0.10.9", default-features = false }
+avif_libavif = { package = "bg-avif-libavif-probe", path = "../avif-libavif", optional = true }
+avif_libavif_aom = { package = "bg-avif-libavif-aom-probe", path = "../avif-libavif-aom", optional = true }
+
+# Keep this qualification package independent from the production workspace.
+[workspace]

@@ -1,0 +1,30 @@
+[package]
+name = "bg-destroyer-desktop"
+description = "Private, local AI background removal for desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "bg_destroyer_desktop_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.5.6", features = [] }
+
+[dependencies]
+base64.workspace = true
+bg-core = { path = "../../../crates/bg-core" }
+bg-inference = { path = "../../../crates/bg-inference" }
+bg-io = { path = "../../../crates/bg-io" }
+bg-pipeline = { path = "../../../crates/bg-pipeline" }
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2.11.5", features = [] }
+tauri-plugin-dialog = { version = "2.7.2", default-features = false, features = ["xdg-portal"] }
+tauri-plugin-opener = "2.5.4"
+tracing.workspace = true
+uuid.workspace = true
+tempfile.workspace = true

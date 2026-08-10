@@ -1,0 +1,25 @@
+[package]
+name = "bg-avif-case-supervisor"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+license = "MIT"
+description = "Qualification-only fresh-process AVIF case supervisor"
+build = "build.rs"
+
+[[bin]]
+name = "bg-avif-case-supervisor"
+path = "src/main.rs"
+required-features = ["native-supervisor"]
+
+[features]
+default = []
+native-supervisor = ["dep:libc", "bg-avif-case-worker/native-worker"]
+
+[dependencies]
+bg-avif-case-worker = { path = "../avif-case-worker", default-features = false }
+libc = { version = "=0.2.189", optional = true }
+
+# Keep this qualification package independent from the production workspace.
+[workspace]

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "compositor_id": "bgd-linear-composite-v1",
+  "implementation": "tools/model-export/export_tools/compositor.py",
+  "foreground_contract": "8-bit straight/unassociated sRGB RGBA",
+  "alpha_contract": "The published source alpha remains the target after deterministic integer-area reduction and canvas placement.",
+  "resampling": "Premultiplied linear-light RGB and alpha are independently box-averaged by the smallest integer factor that satisfies max_foreground_side. Partial edge blocks divide by their actual source-pixel count.",
+  "compositing": "IEC 61966-2-1 sRGB is decoded to linear light, Porter-Duff source-over is evaluated in float64, and the opaque RGB input is re-encoded to sRGB with floor(clamp(value,0,1)*255+0.5).",
+  "canvas": {
+    "square": "1:1 padded canvas",
+    "portrait": "3:4 padded canvas",
+    "landscape": "4:3 padded canvas",
+    "placement": "align_x and align_y choose a deterministic position inside padding"
+  },
+  "backgrounds": [
+    "studio-cool",
+    "studio-warm",
+    "outdoor-soft",
+    "textured-neutral"
+  ],
+  "provenance_warning": "Recomposition makes the published alpha mathematically exact for the derived RGB input, but does not upgrade an estimated source cutout into independently captured ground truth. Evidence tier remains attached to source matte provenance."
+}

@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "record_id": "ben2-base-balanced-preflight-2026-08-10",
+  "policy": {
+    "path": "models/preflight/balanced-v1/policy.json",
+    "sha256": "9b7d40f35f4cb57153311fd842450f7ff212325286505cbdecb3bbfab91c726f"
+  },
+  "candidate_snapshot": {
+    "candidate_id": "ben2-base",
+    "upstream": {
+      "repository": "https://huggingface.co/PramaLLC/BEN2",
+      "revision": "e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f"
+    },
+    "source_checkpoint": {
+      "filename": "model.safetensors",
+      "url": "https://huggingface.co/PramaLLC/BEN2/resolve/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/model.safetensors?download=true",
+      "sha256": "ea8b7907176a09667c86343dc7d00de6a6d871076cb90bb5f753618fd6fb3ebb",
+      "size_bytes": 380577976,
+      "format": "safetensors"
+    }
+  },
+  "decision": "blocked-before-export",
+  "blocked_gate": "checkpoint-redistribution-rights",
+  "gates": {
+    "immutable-weight-identity": {
+      "status": "passed",
+      "evidence": {
+        "kind": "catalog-identity-match",
+        "candidates_catalog": "models/candidates.json",
+        "candidate_id": "ben2-base",
+        "upstream_revision": "e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f",
+        "checkpoint_sha256": "ea8b7907176a09667c86343dc7d00de6a6d871076cb90bb5f753618fd6fb3ebb",
+        "checkpoint_size_bytes": 380577976
+      },
+      "notes": "The immutable candidate catalog binds the exact Hugging Face revision and safetensors artifact."
+    },
+    "checkpoint-redistribution-rights": {
+      "status": "blocked",
+      "evidence": {
+        "kind": "upstream-license-observation",
+        "code_license_url": "https://github.com/PramaLLC/BEN2/blob/2c99a5da477b5523585bfa5c893888a6e818a8f6/LICENSE",
+        "model_card_url": "https://huggingface.co/PramaLLC/BEN2/blob/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/README.md",
+        "written_checkpoint_redistribution_review": "not-approved"
+      },
+      "notes": "MIT code text is not this project's required written disposition for redistribution of the separately hosted exact checkpoint.",
+      "blocker": {
+        "blocker_id": "ben2-checkpoint-redistribution-review",
+        "owner": "model-license-review",
+        "action": "Obtain and record a named written checkpoint-redistribution disposition for the immutable safetensors artifact, or retain this rejection."
+      }
+    },
+    "training-data-provenance": {
+      "status": "not-run",
+      "reason": "The preceding checkpoint-redistribution gate is blocked; do not begin export research while the candidate is legally unresolved."
+    },
+    "reproducible-fp32-export": {
+      "status": "not-run",
+      "reason": "Export is prohibited until both legal/provenance gates pass."
+    },
+    "current-ort-standard-operators": {
+      "status": "not-run",
+      "reason": "No candidate export is authorized for current-ORT qualification."
+    },
+    "production-pipeline-contract": {
+      "status": "not-run",
+      "reason": "No production-equivalent runtime contract exists for an unapproved experiment."
+    },
+    "peak-rss-budget": {
+      "status": "not-run",
+      "reason": "Memory measurement must use the reproducible production-equivalent export."
+    },
+    "private-banner-preservation": {
+      "status": "not-run",
+      "reason": "The private regression must not be used as a substitute for the legal gates."
+    },
+    "exact-procedural-guardrails": {
+      "status": "not-run",
+      "reason": "A showcase image cannot advance BEN2; all 20 raw-alpha guardrails remain unrun."
+    }
+  },
+  "next_permitted_action": "Request the two named written dispositions: exact-checkpoint redistribution rights and the disclosed proprietary-22K training-data provenance. If either is not approved, retain this blocked record and watch only for first-party S2DiNet artifacts."
+}

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bg-destroyer.invalid/schemas/golden-corpus-v1.json",
+  "title": "BG Destroyer 9000 Golden Corpus Manifest v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "corpus_id",
+    "status",
+    "metric_protocol",
+    "metric_contract",
+    "exact_alpha_attestation_registry",
+    "exact_alpha_attestations",
+    "coverage_requirements",
+    "quality_gate_requirements",
+    "licenses",
+    "sources",
+    "artifacts",
+    "cases"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "corpus_id": { "$ref": "#/$defs/id" },
+    "status": { "enum": ["draft", "release-candidate", "frozen"] },
+    "metric_protocol": { "$ref": "#/$defs/id" },
+    "metric_contract": {
+      "type": "object",
+      "required": ["id", "protocol_id", "path", "sha256", "size_bytes"],
+      "properties": {
+        "id": { "const": "bgd-alpha-quality-v1" },
+        "protocol_id": { "const": "bgd-alpha-quality-v1" },
+        "path": { "const": "metric-contract.json" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 1048576 }
+      },
+      "additionalProperties": false
+    },
+    "exact_alpha_attestation_registry": {
+      "type": "object",
+      "required": ["id", "path", "sha256", "size_bytes"],
+      "properties": {
+        "id": { "const": "bgd-exact-alpha-attestations-v1" },
+        "path": { "const": "exact-alpha-attestations.json" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 8388608 }
+      },
+      "additionalProperties": false
+    },
+    "exact_alpha_attestations": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "catalogs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "$ref": "#/$defs/sha256" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "coverage_requirements": { "type": "object" },
+    "quality_gate_requirements": {
+      "type": "object",
+      "required": [
+        "required_exact_categories",
+        "minimum_exact_recomposited_source_groups"
+      ],
+      "properties": {
+        "required_exact_categories": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "minimum_exact_recomposited_source_groups": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "licenses": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+    "sources": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+    "artifacts": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+    "cases": { "type": "array", "minItems": 1, "items": { "type": "object" } }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

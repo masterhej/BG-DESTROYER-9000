@@ -1,0 +1,730 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/codec-candidate-registry-v1.json",
+  "title": "BG Destroyer 9000 qualification-only codec candidate registry v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "registry_id",
+    "record_hash_contract",
+    "release_runnable",
+    "promotion_interlock",
+    "candidates"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "registry_id": { "const": "bgd-codec-candidates-v1" },
+    "record_hash_contract": { "const": "bgd-canonical-json-v1" },
+    "release_runnable": { "const": false },
+    "promotion_interlock": { "$ref": "#/$defs/promotionInterlock" },
+    "candidates": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/candidate" }
+    }
+  },
+  "allOf": [
+    {
+      "description": "Registry v1 is interlocked: no candidate may claim promotion-ready while evidence payload validation remains incomplete.",
+      "properties": {
+        "candidates": {
+          "items": {
+            "not": {
+              "type": "object",
+              "required": ["promotion_state"],
+              "properties": {
+                "promotion_state": { "const": "promotion-ready" }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "promotionInterlock": {
+      "type": "object",
+      "description": "Fail-closed registry-v1 interlock. File identity and evidence-kind checks do not validate evidence payload semantics, so promotion remains disabled until every named payload-to-registry bridge is implemented in a reviewed schema and authoritative validator change.",
+      "additionalProperties": false,
+      "required": [
+        "interlock_id",
+        "promotion_enabled",
+        "evidence_payload_validation",
+        "required_payload_bridges"
+      ],
+      "properties": {
+        "interlock_id": { "const": "bgd-codec-promotion-interlock-v1" },
+        "promotion_enabled": { "const": false },
+        "evidence_payload_validation": { "const": "incomplete" },
+        "required_payload_bridges": {
+          "const": [
+            "candidate-run-attestation-registry-bridge",
+            "fuzz-security-payload-registry-bridge",
+            "human-legal-review-payload-registry-bridge",
+            "target-package-payload-registry-bridge"
+          ]
+        }
+      }
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "pattern": "^https://[^/#]+(?:/[^#]*)?$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*[\\\\:\\u0000]).+$"
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "kind", "path", "sha256", "size_bytes"],
+      "properties": {
+        "evidence_id": { "$ref": "#/$defs/id" },
+        "kind": {
+          "enum": [
+            "source-build-report",
+            "license-review",
+            "patent-review",
+            "security-report",
+            "fuzz-corpus-index",
+            "cve-review",
+            "parity-report",
+            "roundtrip-report",
+            "package-smoke-report",
+            "native-inventory",
+            "sbom",
+            "notices"
+          ]
+        },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 67108864 }
+      }
+    },
+    "evidenceList": {
+      "type": "array",
+      "description": "Evidence kind is semantic, not decorative. The authoritative validator requires the exact kind set assigned to a passed legal review, qualification gate, or target evidence field and rejects unrelated substitutes.",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/evidence" }
+    },
+    "sourceArchive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "sha256", "size_bytes"],
+      "properties": {
+        "url": { "$ref": "#/$defs/httpsUrl" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 2147483648 }
+      }
+    },
+    "sourceComponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component_id",
+        "name",
+        "role",
+        "version",
+        "source_url",
+        "immutable_revision",
+        "source_archive",
+        "license_expression",
+        "license_url",
+        "required_build_options"
+      ],
+      "properties": {
+        "component_id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 3 },
+        "role": { "$ref": "#/$defs/id" },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+        },
+        "source_url": { "$ref": "#/$defs/httpsUrl" },
+        "immutable_revision": { "$ref": "#/$defs/revision" },
+        "source_archive": { "$ref": "#/$defs/sourceArchive" },
+        "license_expression": { "type": "string", "minLength": 3 },
+        "license_url": { "$ref": "#/$defs/httpsUrl" },
+        "required_build_options": {
+          "type": "array",
+          "description": "Sorted cross-target minimum of literal upstream configuration options required by the candidate. This is not a complete target build invocation; qualification run descriptors separately bind each artifact's complete ordered effective configure-option list.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_encoded_bytes",
+        "max_dimension",
+        "max_pixels",
+        "max_image_count",
+        "max_item_count",
+        "max_extent_count",
+        "max_metadata_bytes",
+        "max_rust_rgba_working_set_bytes"
+      ],
+      "properties": {
+        "max_encoded_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        },
+        "max_dimension": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "max_pixels": { "type": "integer", "minimum": 1, "maximum": 150000000 },
+        "max_image_count": { "const": 1 },
+        "max_item_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "max_extent_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "max_metadata_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 67108864
+        },
+        "max_rust_rgba_working_set_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1500000000,
+          "description": "Aggregate ceiling for all full-size RGBA planes simultaneously owned by the project Rust adapter; this is not a bound on native parser, compressed-sample, or YUV allocations."
+        }
+      }
+    },
+    "transforms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["irot", "imir", "clap", "pasp", "application_order"],
+      "properties": {
+        "irot": { "const": "apply-once" },
+        "imir": { "const": "apply-once" },
+        "clap": { "enum": ["reject", "apply-once-before-orientation"] },
+        "pasp": {
+          "enum": [
+            "reject",
+            "reject-non-square",
+            "apply-once-before-orientation"
+          ]
+        },
+        "application_order": { "$ref": "#/$defs/id" }
+      }
+    },
+    "alpha": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supported",
+        "premultiplied_input",
+        "output",
+        "zero_alpha_rgb"
+      ],
+      "properties": {
+        "supported": { "type": "boolean" },
+        "premultiplied_input": {
+          "enum": ["reject", "unpremultiply-to-straight"]
+        },
+        "output": { "enum": ["opaque-rgb8", "straight-rgba8"] },
+        "zero_alpha_rgb": {
+          "enum": ["not-applicable", "preserve-unassociated"]
+        }
+      }
+    },
+    "color": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "icc_cicp_precedence",
+        "malformed_profile_policy",
+        "output_space",
+        "hdr_policy",
+        "wide_gamut_policy",
+        "accepted_bit_depths",
+        "chroma_formats",
+        "range_modes",
+        "matrix_coefficients",
+        "rgb_conversion_backend_component_id",
+        "deterministic_rgb_conversion"
+      ],
+      "properties": {
+        "icc_cicp_precedence": {
+          "enum": [
+            "icc-first",
+            "cicp-first",
+            "reject-both-present",
+            "reject-any-icc"
+          ]
+        },
+        "malformed_profile_policy": { "const": "reject" },
+        "output_space": { "const": "srgb" },
+        "hdr_policy": { "const": "reject" },
+        "wide_gamut_policy": { "enum": ["reject", "convert-to-srgb"] },
+        "accepted_bit_depths": { "const": [8] },
+        "chroma_formats": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["monochrome", "yuv420", "yuv422", "yuv444"] }
+        },
+        "range_modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["full", "limited"] }
+        },
+        "matrix_coefficients": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "rgb_conversion_backend_component_id": { "$ref": "#/$defs/id" },
+        "deterministic_rgb_conversion": { "const": true }
+      }
+    },
+    "decodeContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accepted_extensions",
+        "accepted_major_brands",
+        "compatible_brand_policy",
+        "accepted_compatible_brands",
+        "still_image_only",
+        "rejected_features",
+        "limits",
+        "transforms",
+        "alpha",
+        "color"
+      ],
+      "properties": {
+        "accepted_extensions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["avif", "heic", "heif"] }
+        },
+        "accepted_major_brands": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 4, "maxLength": 4 }
+        },
+        "compatible_brand_policy": { "const": "allowlist-only" },
+        "accepted_compatible_brands": {
+          "type": "array",
+          "description": "Ordered, exhaustive compatible-brand allowlist. File brand order is not rewritten; this array order is the canonical candidate-contract identity.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 4
+          }
+        },
+        "still_image_only": { "const": true },
+        "rejected_features": {
+          "type": "array",
+          "minItems": 4,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "limits": { "$ref": "#/$defs/limits" },
+        "transforms": { "$ref": "#/$defs/transforms" },
+        "alpha": { "$ref": "#/$defs/alpha" },
+        "color": { "$ref": "#/$defs/color" }
+      }
+    },
+    "encodeContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend_component_id",
+        "input_contract",
+        "bit_depth",
+        "chroma_format",
+        "range_mode",
+        "quality_range",
+        "alpha_quality",
+        "speed",
+        "thread_count",
+        "deterministic",
+        "metadata"
+      ],
+      "properties": {
+        "backend_component_id": { "$ref": "#/$defs/id" },
+        "input_contract": { "const": "rgba8-srgb-straight-alpha" },
+        "bit_depth": { "const": 8 },
+        "chroma_format": { "const": "yuv444" },
+        "range_mode": { "const": "full" },
+        "quality_range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["minimum", "maximum"],
+          "properties": {
+            "minimum": { "const": 1 },
+            "maximum": { "const": 100 }
+          }
+        },
+        "alpha_quality": { "const": 100 },
+        "speed": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "thread_count": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "deterministic": { "const": true },
+        "metadata": { "const": "strip" }
+      }
+    },
+    "securityContract": {
+      "type": "object",
+      "description": "Normative promotion requirements, not completed evidence. Completion is represented only by qualification_gates and their content-addressed evidence.",
+      "additionalProperties": false,
+      "required": [
+        "limits_checked_before_full_decode",
+        "decode_during_header_probe",
+        "requires_production_entrypoint_fuzzing",
+        "required_sanitizers",
+        "minimum_fuzz_seconds",
+        "malformed_case_classes",
+        "cve_review_cutoff"
+      ],
+      "properties": {
+        "limits_checked_before_full_decode": {
+          "const": true,
+          "description": "Required end-state behavior; this field does not claim the decoder_contract gate passed."
+        },
+        "decode_during_header_probe": {
+          "const": false,
+          "description": "Required end-state behavior; this field does not claim the decoder_contract gate passed."
+        },
+        "requires_production_entrypoint_fuzzing": {
+          "const": true,
+          "description": "Required before promotion; a pending malformed_input_security gate means this requirement is not yet evidenced."
+        },
+        "required_sanitizers": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": { "enum": ["address", "memory", "undefined"] }
+        },
+        "minimum_fuzz_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31536000
+        },
+        "malformed_case_classes": {
+          "type": "array",
+          "minItems": 6,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "cve_review_cutoff": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      }
+    },
+    "reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "affiliation", "contact", "review_date"],
+      "properties": {
+        "name": { "type": "string", "minLength": 5 },
+        "affiliation": { "type": "string", "minLength": 3 },
+        "contact": { "type": "string", "minLength": 6 },
+        "review_date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      }
+    },
+    "legalGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewer", "evidence", "notes"],
+      "properties": {
+        "status": { "enum": ["pending", "passed", "failed", "blocked"] },
+        "reviewer": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/reviewer" }]
+        },
+        "evidence": { "$ref": "#/$defs/evidenceList" },
+        "notes": { "type": "string", "minLength": 20 }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "evidence", "notes"],
+      "properties": {
+        "status": {
+          "enum": ["pending", "passed", "failed", "blocked", "not-applicable"]
+        },
+        "evidence": { "$ref": "#/$defs/evidenceList" },
+        "notes": { "type": "string", "minLength": 20 }
+      }
+    },
+    "legalReviews": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code_license",
+        "binary_redistribution",
+        "patent",
+        "notices"
+      ],
+      "properties": {
+        "code_license": {
+          "description": "A passed review requires only license-review evidence, with at least one such report.",
+          "$ref": "#/$defs/legalGate"
+        },
+        "binary_redistribution": {
+          "description": "A passed review requires only license-review evidence, with at least one such report.",
+          "$ref": "#/$defs/legalGate"
+        },
+        "patent": {
+          "description": "A passed review requires only patent-review evidence, with at least one such report.",
+          "$ref": "#/$defs/legalGate"
+        },
+        "notices": {
+          "description": "A passed review requires only notices evidence, with at least one such artifact.",
+          "$ref": "#/$defs/legalGate"
+        }
+      }
+    },
+    "qualificationGates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_reproducibility",
+        "decoder_contract",
+        "malformed_input_security",
+        "orientation_parity",
+        "color_parity",
+        "alpha_parity",
+        "encode_roundtrip",
+        "determinism",
+        "package_smokes",
+        "sbom_and_notices"
+      ],
+      "properties": {
+        "source_reproducibility": {
+          "description": "Passed requires source-build-report evidence.",
+          "$ref": "#/$defs/gate"
+        },
+        "decoder_contract": {
+          "description": "Passed requires parity-report evidence for the bounded decoder contract.",
+          "$ref": "#/$defs/gate"
+        },
+        "malformed_input_security": {
+          "description": "Passed requires security-report, fuzz-corpus-index, and cve-review evidence together.",
+          "$ref": "#/$defs/gate"
+        },
+        "orientation_parity": {
+          "description": "Passed requires parity-report evidence.",
+          "$ref": "#/$defs/gate"
+        },
+        "color_parity": {
+          "description": "Passed requires parity-report evidence.",
+          "$ref": "#/$defs/gate"
+        },
+        "alpha_parity": {
+          "description": "Passed requires parity-report evidence.",
+          "$ref": "#/$defs/gate"
+        },
+        "encode_roundtrip": {
+          "description": "Passed requires roundtrip-report evidence.",
+          "$ref": "#/$defs/gate"
+        },
+        "determinism": {
+          "description": "Passed requires a roundtrip-report that records repeated-byte determinism as well as decoded results.",
+          "$ref": "#/$defs/gate"
+        },
+        "package_smokes": {
+          "description": "Passed requires package-smoke-report evidence and all four target results to pass.",
+          "$ref": "#/$defs/gate"
+        },
+        "sbom_and_notices": {
+          "description": "Passed requires both sbom and notices evidence.",
+          "$ref": "#/$defs/gate"
+        }
+      }
+    },
+    "targetResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "status",
+        "linkage",
+        "uses_system_codec",
+        "runtime_plugin_loading",
+        "network_during_build",
+        "startup_network_observed",
+        "build_evidence",
+        "native_inventory_evidence",
+        "package_smoke_evidence",
+        "sbom_evidence",
+        "notes"
+      ],
+      "properties": {
+        "target": {
+          "enum": [
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+            "x86_64-unknown-linux-gnu"
+          ]
+        },
+        "status": { "enum": ["pending", "passed", "failed", "blocked"] },
+        "linkage": { "enum": ["static", "shared"] },
+        "uses_system_codec": { "const": false },
+        "runtime_plugin_loading": { "const": false },
+        "network_during_build": { "type": ["boolean", "null"] },
+        "startup_network_observed": { "type": ["boolean", "null"] },
+        "build_evidence": {
+          "description": "A passed target requires only source-build-report evidence here.",
+          "$ref": "#/$defs/evidenceList"
+        },
+        "native_inventory_evidence": {
+          "description": "A passed target requires only native-inventory evidence here.",
+          "$ref": "#/$defs/evidenceList"
+        },
+        "package_smoke_evidence": {
+          "description": "A passed target requires only package-smoke-report evidence here.",
+          "$ref": "#/$defs/evidenceList"
+        },
+        "sbom_evidence": {
+          "description": "A passed target requires only sbom evidence here.",
+          "$ref": "#/$defs/evidenceList"
+        },
+        "notes": { "type": "string", "minLength": 20 }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blocker_id", "category", "owner", "action"],
+      "properties": {
+        "blocker_id": { "$ref": "#/$defs/id" },
+        "category": {
+          "enum": [
+            "source",
+            "legal",
+            "security",
+            "contract",
+            "parity",
+            "packaging"
+          ]
+        },
+        "owner": { "$ref": "#/$defs/id" },
+        "action": { "type": "string", "minLength": 24 }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "candidate_id",
+        "record_sha256",
+        "release_runnable",
+        "promotion_state",
+        "format_family",
+        "capabilities",
+        "source_components",
+        "decode_contract",
+        "encode_contract",
+        "security_contract",
+        "legal_reviews",
+        "qualification_gates",
+        "target_results",
+        "blockers"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "candidate_id": { "$ref": "#/$defs/id" },
+        "record_sha256": { "$ref": "#/$defs/sha256" },
+        "release_runnable": { "const": false },
+        "promotion_state": {
+          "enum": [
+            "research-only",
+            "qualification-incomplete",
+            "blocked-legal",
+            "rejected",
+            "promotion-ready"
+          ]
+        },
+        "format_family": { "enum": ["avif", "heif-hevc"] },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "enum": ["decode", "encode"] }
+        },
+        "source_components": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/sourceComponent" }
+        },
+        "decode_contract": { "$ref": "#/$defs/decodeContract" },
+        "encode_contract": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/encodeContract" }]
+        },
+        "security_contract": { "$ref": "#/$defs/securityContract" },
+        "legal_reviews": { "$ref": "#/$defs/legalReviews" },
+        "qualification_gates": { "$ref": "#/$defs/qualificationGates" },
+        "target_results": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/targetResult" }
+        },
+        "blockers": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/blocker" }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "format_family": { "const": "avif" } },
+            "required": ["format_family"]
+          },
+          "then": {
+            "properties": {
+              "decode_contract": {
+                "properties": {
+                  "accepted_compatible_brands": {
+                    "const": ["avif", "mif1", "miaf", "MA1A"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

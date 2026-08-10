@@ -1,0 +1,393 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/codec-runner-build-manifest-v1.json",
+  "title": "BG Destroyer 9000 qualification-only runner build manifest v1",
+  "$comment": "This is the honest first version of the subordinate build identity required by the v2 run descriptor. It is not a v2 build manifest and does not claim that a runner exists. The exact contract-source role/path set includes the complete local semantic dependency closure used by the v2 consumers, and the authoritative validator requires every bound byte identity to match the executing application-revision checkout. Historical evidence therefore requires its exact checkout. manifest_sha256 uses bgd-contract-value-canonical-json-sha256-v1 with contract bgd-codec-runner-build-manifest-v1 and omits only manifest_sha256. runtime_sha256 hashes the complete runtime value under bgd-codec-runner-runtime-identity-v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "self_hash_contract",
+    "manifest_sha256",
+    "qualification_only",
+    "promotion_evidence_eligible",
+    "application_revision",
+    "target",
+    "profile",
+    "source_tree",
+    "build_network",
+    "runner",
+    "contract_set_id",
+    "contract_set_sha256",
+    "contract_sources",
+    "toolchain",
+    "runtime",
+    "runtime_sha256"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "manifest_id": { "const": "bgd-codec-runner-build-manifest-v1" },
+    "self_hash_contract": {
+      "const": "bgd-contract-value-canonical-json-sha256-v1"
+    },
+    "manifest_sha256": { "$ref": "#/$defs/sha256" },
+    "qualification_only": { "const": true },
+    "promotion_evidence_eligible": { "const": false },
+    "application_revision": { "$ref": "#/$defs/revision" },
+    "target": { "$ref": "#/$defs/target" },
+    "profile": { "enum": ["debug", "release"] },
+    "source_tree": { "enum": ["clean", "dirty", "unknown"] },
+    "build_network": { "enum": ["offline", "observed", "unknown"] },
+    "runner": { "$ref": "#/$defs/fileBinding" },
+    "contract_set_id": { "const": "bgd-codec-runner-contract-set-v1" },
+    "contract_set_sha256": { "$ref": "#/$defs/sha256" },
+    "contract_sources": {
+      "type": "array",
+      "minItems": 15,
+      "maxItems": 15,
+      "prefixItems": [
+        { "$ref": "#/$defs/contractSourceCodecShared" },
+        { "$ref": "#/$defs/contractSourceCandidateShared" },
+        { "$ref": "#/$defs/contractSourceRegistryValidator" },
+        { "$ref": "#/$defs/contractSourceVerifiedReader" },
+        { "$ref": "#/$defs/contractSourceFixtureSchema" },
+        { "$ref": "#/$defs/contractSourceFixtureValidator" },
+        { "$ref": "#/$defs/contractSourceReceiptSchema" },
+        { "$ref": "#/$defs/contractSourceReceiptValidator" },
+        { "$ref": "#/$defs/contractSourceResultSchema" },
+        { "$ref": "#/$defs/contractSourceRunSchema" },
+        { "$ref": "#/$defs/contractSourceRunValidator" },
+        { "$ref": "#/$defs/contractSourceBuildSchema" },
+        { "$ref": "#/$defs/contractSourceBuildValidator" },
+        { "$ref": "#/$defs/contractSourceSupervisorLauncher" },
+        { "$ref": "#/$defs/contractSourceIndependentJoinLauncher" }
+      ],
+      "items": false
+    },
+    "toolchain": { "$ref": "#/$defs/toolchain" },
+    "runtime": { "$ref": "#/$defs/runtime" },
+    "runtime_sha256": { "$ref": "#/$defs/sha256" }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "safeText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001f\\uD800-\\uDFFF]+$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!\\s)(?!.*\\s$)(?!/)(?!.*//)(?!.*/$)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*[\\\\:\\u0000-\\u001f\\uD800-\\uDFFF]).+$"
+    },
+    "fileBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size_bytes"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 2147483648 }
+      }
+    },
+    "contractSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "path", "sha256", "size_bytes"],
+      "properties": {
+        "role": { "$ref": "#/$defs/id" },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 67108864 }
+      }
+    },
+    "contractSourceCodecShared": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "codec-v2-shared-validator" },
+            "path": { "const": "tools/codec-qualification/codec_v2.py" }
+          }
+        }
+      ]
+    },
+    "contractSourceCandidateShared": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "candidate-contract-v1-shared" },
+            "path": {
+              "const": "tools/codec-qualification/codec_candidate_contract_v1.py"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceRegistryValidator": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "candidate-registry-v1-validator" },
+            "path": {
+              "const": "tools/codec-qualification/validate_registry.py"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceVerifiedReader": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "verified-files-v1-reader" },
+            "path": { "const": "tools/codec-qualification/verified_files.py" }
+          }
+        }
+      ]
+    },
+    "contractSourceFixtureSchema": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "fixture-v2-schema" },
+            "path": { "const": "codecs/fixtures/v2/manifest.schema.json" }
+          }
+        }
+      ]
+    },
+    "contractSourceFixtureValidator": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "fixture-v2-validator" },
+            "path": {
+              "const": "tools/codec-qualification/validate_fixture_manifest_v2.py"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceReceiptSchema": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "receipt-v1-schema" },
+            "path": {
+              "const": "codecs/qualification/v2/independent-decode-receipt.schema.json"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceReceiptValidator": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "receipt-v1-validator" },
+            "path": {
+              "const": "tools/codec-qualification/validate_independent_decode_receipt_v2.py"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceResultSchema": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "result-v2-schema" },
+            "path": {
+              "const": "codecs/qualification/v2/result-attestation.schema.json"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceRunSchema": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "run-v2-schema" },
+            "path": {
+              "const": "codecs/qualification/v2/run-descriptor.schema.json"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceRunValidator": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "run-v2-validator" },
+            "path": {
+              "const": "tools/codec-qualification/validate_run_v2.py"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceBuildSchema": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "runner-build-v1-schema" },
+            "path": {
+              "const": "codecs/qualification/v2/runner-build-manifest.schema.json"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceBuildValidator": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "runner-build-v1-validator" },
+            "path": {
+              "const": "tools/codec-qualification/validate_runner_build_manifest_v2.py"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceSupervisorLauncher": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "avif-case-supervisor-v2-launcher" },
+            "path": {
+              "const": "tools/codec-qualification/run_avif_case_supervisor_v2.py"
+            }
+          }
+        }
+      ]
+    },
+    "contractSourceIndependentJoinLauncher": {
+      "allOf": [
+        { "$ref": "#/$defs/contractSource" },
+        {
+          "properties": {
+            "role": { "const": "avif-independent-join-v2-launcher" },
+            "path": {
+              "const": "tools/codec-qualification/run_avif_independent_join_v2.py"
+            }
+          }
+        }
+      ]
+    },
+    "target": {
+      "enum": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ]
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rustc_version",
+        "cargo_version",
+        "compiler_id",
+        "compiler_version",
+        "linker_id",
+        "linker_version",
+        "build_command",
+        "environment",
+        "offline"
+      ],
+      "properties": {
+        "rustc_version": { "$ref": "#/$defs/safeText" },
+        "cargo_version": { "$ref": "#/$defs/safeText" },
+        "compiler_id": { "$ref": "#/$defs/safeText" },
+        "compiler_version": { "$ref": "#/$defs/safeText" },
+        "linker_id": { "$ref": "#/$defs/safeText" },
+        "linker_version": { "$ref": "#/$defs/safeText" },
+        "build_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": { "$ref": "#/$defs/safeText" }
+        },
+        "environment": { "const": [] },
+        "offline": { "type": "boolean" }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component_id",
+        "source_revision",
+        "source_archive_sha256",
+        "artifact"
+      ],
+      "properties": {
+        "component_id": { "$ref": "#/$defs/id" },
+        "source_revision": { "$ref": "#/$defs/revision" },
+        "source_archive_sha256": { "$ref": "#/$defs/sha256" },
+        "artifact": { "$ref": "#/$defs/fileBinding" }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "candidate_id",
+        "candidate_record_sha256",
+        "candidate_contract_sha256",
+        "capabilities",
+        "linked_components"
+      ],
+      "properties": {
+        "contract_id": { "const": "bgd-codec-runner-runtime-identity-v1" },
+        "candidate_id": { "$ref": "#/$defs/id" },
+        "candidate_record_sha256": { "$ref": "#/$defs/sha256" },
+        "candidate_contract_sha256": { "$ref": "#/$defs/sha256" },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "enum": ["decode", "encode"] }
+        },
+        "linked_components": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/component" }
+        }
+      }
+    }
+  }
+}

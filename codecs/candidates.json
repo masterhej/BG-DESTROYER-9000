@@ -1,0 +1,403 @@
+{
+  "schema_version": 1,
+  "registry_id": "bgd-codec-candidates-v1",
+  "record_hash_contract": "bgd-canonical-json-v1",
+  "release_runnable": false,
+  "promotion_interlock": {
+    "interlock_id": "bgd-codec-promotion-interlock-v1",
+    "promotion_enabled": false,
+    "evidence_payload_validation": "incomplete",
+    "required_payload_bridges": [
+      "candidate-run-attestation-registry-bridge",
+      "fuzz-security-payload-registry-bridge",
+      "human-legal-review-payload-registry-bridge",
+      "target-package-payload-registry-bridge"
+    ]
+  },
+  "candidates": [
+    {
+      "schema_version": 1,
+      "candidate_id": "avif-libavif-1.4.2-dav1d-1.5.3-libaom-3.14.1",
+      "record_sha256": "c4f6735d55c23e4c36ecd0afce28f65d8811bc2802c719c54a7d323557d5e2a4",
+      "release_runnable": false,
+      "promotion_state": "qualification-incomplete",
+      "format_family": "avif",
+      "capabilities": ["decode", "encode"],
+      "source_components": [
+        {
+          "component_id": "libavif",
+          "name": "libavif",
+          "role": "avif-container-api",
+          "version": "1.4.2",
+          "source_url": "https://github.com/AOMediaCodec/libavif/commit/c5240fc79fe5c2407e10afd35f5505ef6333ea49",
+          "immutable_revision": "c5240fc79fe5c2407e10afd35f5505ef6333ea49",
+          "source_archive": {
+            "url": "https://github.com/AOMediaCodec/libavif/archive/c5240fc79fe5c2407e10afd35f5505ef6333ea49.tar.gz",
+            "sha256": "5e9aa73e43af8021a57d744712ee0bc145267863afb7c9b118723a15dbd4cfbf",
+            "size_bytes": 14677263
+          },
+          "license_expression": "BSD-2-Clause",
+          "license_url": "https://github.com/AOMediaCodec/libavif/blob/c5240fc79fe5c2407e10afd35f5505ef6333ea49/LICENSE",
+          "required_build_options": [
+            "-DAVIF_BUILD_APPS=OFF",
+            "-DAVIF_BUILD_EXAMPLES=OFF",
+            "-DAVIF_BUILD_TESTS=OFF",
+            "-DAVIF_CODEC_AOM=SYSTEM",
+            "-DAVIF_CODEC_AOM_DECODE=OFF",
+            "-DAVIF_CODEC_AOM_ENCODE=ON",
+            "-DAVIF_CODEC_AVM=OFF",
+            "-DAVIF_CODEC_DAV1D=SYSTEM",
+            "-DAVIF_CODEC_LIBGAV1=OFF",
+            "-DAVIF_CODEC_RAV1E=OFF",
+            "-DAVIF_CODEC_SVT=OFF",
+            "-DAVIF_GTEST=OFF",
+            "-DAVIF_JPEG=OFF",
+            "-DAVIF_LIBSHARPYUV=OFF",
+            "-DAVIF_LIBXML2=OFF",
+            "-DAVIF_LIBYUV=OFF",
+            "-DAVIF_ZLIBPNG=OFF",
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+            "-DFETCHCONTENT_UPDATES_DISCONNECTED=ON"
+          ]
+        },
+        {
+          "component_id": "dav1d",
+          "name": "dav1d",
+          "role": "av1-decoder",
+          "version": "1.5.3",
+          "source_url": "https://code.videolan.org/videolan/dav1d/-/commit/b546257f770768b2c88258c533da38b91a06f737",
+          "immutable_revision": "b546257f770768b2c88258c533da38b91a06f737",
+          "source_archive": {
+            "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.3/dav1d-1.5.3.tar.xz",
+            "sha256": "732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011",
+            "size_bytes": 1022836
+          },
+          "license_expression": "BSD-2-Clause",
+          "license_url": "https://code.videolan.org/videolan/dav1d/-/blob/b546257f770768b2c88258c533da38b91a06f737/COPYING",
+          "required_build_options": [
+            "--default-library=static",
+            "--wrap-mode=nodownload",
+            "-Db_staticpic=true",
+            "-Dbitdepths=8",
+            "-Denable_docs=false",
+            "-Denable_examples=false",
+            "-Denable_tests=false",
+            "-Denable_tools=false"
+          ]
+        },
+        {
+          "component_id": "libaom",
+          "name": "libaom",
+          "role": "av1-encoder",
+          "version": "3.14.1",
+          "source_url": "https://aomedia.googlesource.com/aom/+/03087864cf4bea6abb0d28f95cf7843511413d8f",
+          "immutable_revision": "03087864cf4bea6abb0d28f95cf7843511413d8f",
+          "source_archive": {
+            "url": "https://storage.googleapis.com/aom-releases/libaom-3.14.1.tar.gz?generation=1779477091458380",
+            "sha256": "44bf90dbd23e734d50e70a8c41c285193922938bd0d3bc2ee56764d181d55ef5",
+            "size_bytes": 6368868
+          },
+          "license_expression": "BSD-2-Clause",
+          "license_url": "https://aomedia.googlesource.com/aom/+/03087864cf4bea6abb0d28f95cf7843511413d8f/LICENSE",
+          "required_build_options": [
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DCONFIG_AV1_DECODER=0",
+            "-DCONFIG_AV1_ENCODER=1",
+            "-DCONFIG_AV1_HIGHBITDEPTH=0",
+            "-DCONFIG_LIBYUV=0",
+            "-DCONFIG_MULTITHREAD=1",
+            "-DCONFIG_PIC=1",
+            "-DCONFIG_RUNTIME_CPU_DETECT=1",
+            "-DCONFIG_WEBM_IO=0",
+            "-DENABLE_CCACHE=0",
+            "-DENABLE_DISTCC=0",
+            "-DENABLE_DOCS=0",
+            "-DENABLE_EXAMPLES=0",
+            "-DENABLE_GOMA=0",
+            "-DENABLE_TESTDATA=0",
+            "-DENABLE_TESTS=0",
+            "-DENABLE_TOOLS=0"
+          ]
+        }
+      ],
+      "decode_contract": {
+        "accepted_extensions": ["avif"],
+        "accepted_major_brands": ["avif"],
+        "compatible_brand_policy": "allowlist-only",
+        "accepted_compatible_brands": ["avif", "mif1", "miaf", "MA1A"],
+        "still_image_only": true,
+        "rejected_features": [
+          "animation",
+          "clean-aperture",
+          "exif-orientation",
+          "gain-map",
+          "grid",
+          "hdr",
+          "icc-profile",
+          "image-sequence",
+          "inline-idat",
+          "pixel-aspect-ratio",
+          "premultiplied-alpha",
+          "progressive",
+          "sample-transform",
+          "unsupported-auxiliary-item",
+          "wide-gamut"
+        ],
+        "limits": {
+          "max_encoded_bytes": 67108864,
+          "max_dimension": 16384,
+          "max_pixels": 64000000,
+          "max_image_count": 1,
+          "max_item_count": 8,
+          "max_extent_count": 64,
+          "max_metadata_bytes": 8388608,
+          "max_rust_rgba_working_set_bytes": 256000000
+        },
+        "transforms": {
+          "irot": "apply-once",
+          "imir": "apply-once",
+          "clap": "reject",
+          "pasp": "reject",
+          "application_order": "irot-imir"
+        },
+        "alpha": {
+          "supported": true,
+          "premultiplied_input": "reject",
+          "output": "straight-rgba8",
+          "zero_alpha_rgb": "preserve-unassociated"
+        },
+        "color": {
+          "icc_cicp_precedence": "reject-any-icc",
+          "malformed_profile_policy": "reject",
+          "output_space": "srgb",
+          "hdr_policy": "reject",
+          "wide_gamut_policy": "reject",
+          "accepted_bit_depths": [8],
+          "chroma_formats": ["monochrome", "yuv420", "yuv422", "yuv444"],
+          "range_modes": ["full", "limited"],
+          "matrix_coefficients": ["cicp-0-identity", "cicp-6-smpte-170m"],
+          "rgb_conversion_backend_component_id": "libavif",
+          "deterministic_rgb_conversion": true
+        }
+      },
+      "encode_contract": {
+        "backend_component_id": "libaom",
+        "input_contract": "rgba8-srgb-straight-alpha",
+        "bit_depth": 8,
+        "chroma_format": "yuv444",
+        "range_mode": "full",
+        "quality_range": {
+          "minimum": 1,
+          "maximum": 100
+        },
+        "alpha_quality": 100,
+        "speed": 10,
+        "thread_count": 1,
+        "deterministic": true,
+        "metadata": "strip"
+      },
+      "security_contract": {
+        "limits_checked_before_full_decode": true,
+        "decode_during_header_probe": false,
+        "requires_production_entrypoint_fuzzing": true,
+        "required_sanitizers": ["address", "undefined"],
+        "minimum_fuzz_seconds": 86400,
+        "malformed_case_classes": [
+          "cyclic-properties",
+          "excessive-extent-count",
+          "excessive-item-count",
+          "invalid-box-size",
+          "invalid-offset",
+          "metadata-bomb",
+          "oversized-declaration",
+          "recursive-item-reference",
+          "truncated-input",
+          "unsupported-brand",
+          "unsupported-codec"
+        ],
+        "cve_review_cutoff": "2026-08-09"
+      },
+      "legal_reviews": {
+        "code_license": {
+          "status": "pending",
+          "reviewer": null,
+          "evidence": [],
+          "notes": "A named human must review the exact BSD source texts and transitive code licenses."
+        },
+        "binary_redistribution": {
+          "status": "pending",
+          "reviewer": null,
+          "evidence": [],
+          "notes": "A named human must review static binary redistribution for every packaged target."
+        },
+        "patent": {
+          "status": "pending",
+          "reviewer": null,
+          "evidence": [],
+          "notes": "A named human must review the AOMedia patent license and distribution obligations."
+        },
+        "notices": {
+          "status": "pending",
+          "reviewer": null,
+          "evidence": [],
+          "notes": "A named human must approve complete codec license and patent notices for binary materials."
+        }
+      },
+      "qualification_gates": {
+        "source_reproducibility": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Linux diagnostics are insufficient until source mirrors, toolchains, commands, and all targets are pinned."
+        },
+        "decoder_contract": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "The probe caps aggregate Rust-owned RGBA planes at 256,000,000 bytes: one plane without a non-identity transform and two otherwise, and its narrow accepted graph enforces a 64-extent aggregate ceiling. Aggregate native parser, compressed-sample, and YUV allocations plus a decode-time bound remain incomplete."
+        },
+        "malformed_input_security": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Production-entry-point sanitizer fuzzing and retained content-addressed regressions have not run."
+        },
+        "orientation_parity": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Every rotation and mirror combination still requires independent apply-once pixel parity evidence."
+        },
+        "color_parity": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "CICP conversion, profile rejection, chroma, range, and independent decoder parity remain incomplete."
+        },
+        "alpha_parity": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Opaque, binary, soft, dirty-alpha, hidden-RGB, and auxiliary mismatch fixtures remain incomplete."
+        },
+        "encode_roundtrip": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Every quality setting needs exact alpha and hidden-RGB round-trip evidence from independent decoders."
+        },
+        "determinism": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Repeated clean encodes across all four native targets have not established deterministic output."
+        },
+        "package_smokes": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Installed offline package smokes have not run on any member of the release matrix."
+        },
+        "sbom_and_notices": {
+          "status": "pending",
+          "evidence": [],
+          "notes": "Complete transitive SBOM and approved binary-distribution notices have not been produced."
+        }
+      },
+      "target_results": [
+        {
+          "target": "aarch64-apple-darwin",
+          "status": "pending",
+          "linkage": "static",
+          "uses_system_codec": false,
+          "runtime_plugin_loading": false,
+          "network_during_build": null,
+          "startup_network_observed": null,
+          "build_evidence": [],
+          "native_inventory_evidence": [],
+          "package_smoke_evidence": [],
+          "sbom_evidence": [],
+          "notes": "Apple Silicon native build, inventory, installed smoke, and SBOM evidence have not been produced."
+        },
+        {
+          "target": "x86_64-apple-darwin",
+          "status": "pending",
+          "linkage": "static",
+          "uses_system_codec": false,
+          "runtime_plugin_loading": false,
+          "network_during_build": null,
+          "startup_network_observed": null,
+          "build_evidence": [],
+          "native_inventory_evidence": [],
+          "package_smoke_evidence": [],
+          "sbom_evidence": [],
+          "notes": "Intel macOS native build, inventory, installed smoke, and SBOM evidence have not been produced."
+        },
+        {
+          "target": "x86_64-pc-windows-msvc",
+          "status": "pending",
+          "linkage": "static",
+          "uses_system_codec": false,
+          "runtime_plugin_loading": false,
+          "network_during_build": null,
+          "startup_network_observed": null,
+          "build_evidence": [],
+          "native_inventory_evidence": [],
+          "package_smoke_evidence": [],
+          "sbom_evidence": [],
+          "notes": "Windows MSVC native build, inventory, installed smoke, and SBOM evidence have not been produced."
+        },
+        {
+          "target": "x86_64-unknown-linux-gnu",
+          "status": "pending",
+          "linkage": "static",
+          "uses_system_codec": false,
+          "runtime_plugin_loading": false,
+          "network_during_build": null,
+          "startup_network_observed": null,
+          "build_evidence": [],
+          "native_inventory_evidence": [],
+          "package_smoke_evidence": [],
+          "sbom_evidence": [],
+          "notes": "Linux diagnostics do not replace an installed package smoke, native inventory, or SBOM report."
+        }
+      ],
+      "blockers": [
+        {
+          "blocker_id": "pin-source-builds",
+          "category": "source",
+          "owner": "release-engineering",
+          "action": "Mirror every verified archive and pin complete offline target-native build toolchains and commands."
+        },
+        {
+          "blocker_id": "enforce-native-limits",
+          "category": "security",
+          "owner": "codec-engineering",
+          "action": "Bound aggregate native parser, compressed-sample, and YUV allocations, and establish a qualified decode-time bound."
+        },
+        {
+          "blocker_id": "fuzz-production-entrypoint",
+          "category": "security",
+          "owner": "security-engineering",
+          "action": "Run the production Rust entry point under ASan and UBSan and retain content-addressed regressions."
+        },
+        {
+          "blocker_id": "prove-pixel-contract",
+          "category": "parity",
+          "owner": "codec-qualification",
+          "action": "Prove transform, color, straight-alpha, and hidden-RGB semantics against independent decoders."
+        },
+        {
+          "blocker_id": "prove-encode-contract",
+          "category": "parity",
+          "owner": "codec-qualification",
+          "action": "Exercise color qualities 1 through 100 with exact alpha, hidden RGB, round-trip, and determinism evidence."
+        },
+        {
+          "blocker_id": "obtain-legal-reviews",
+          "category": "legal",
+          "owner": "product-owner",
+          "action": "Obtain named written code-license, binary-redistribution, AOM patent, and notices approvals."
+        },
+        {
+          "blocker_id": "smoke-installed-packages",
+          "category": "packaging",
+          "owner": "release-engineering",
+          "action": "Build and smoke installed offline packages on Linux x64, Windows x64, macOS arm64, and macOS x64."
+        }
+      ]
+    }
+  ]
+}

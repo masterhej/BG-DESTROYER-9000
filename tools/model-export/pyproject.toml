@@ -1,0 +1,31 @@
+[project]
+name = "bg-destroyer-model-export"
+version = "0.1.0"
+description = "Reproducible, offline-after-fetch model export and validation tools for BG Destroyer 9000"
+requires-python = ">=3.11.11,<3.12"
+dependencies = [
+  "einops==0.8.1",
+  "huggingface-hub==0.28.1",
+  "kornia==0.8.0",
+  "numpy==1.26.4",
+  "onnx==1.17.0",
+  "onnxruntime==1.28.0",
+  "pillow==11.1.0",
+  "safetensors==0.5.2",
+  "timm==1.0.14",
+  "torch==2.5.1+cpu",
+  "torchvision==0.20.1+cpu",
+  "transformers==4.48.3",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

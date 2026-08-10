@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/runner-build-manifest-v1.json",
+  "title": "BG Destroyer 9000 qualification runner build manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "application", "runner", "runtime"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "application": { "const": "bg-destroyer-9000" },
+    "runner": { "$ref": "#/$defs/runner" },
+    "runtime": { "$ref": "#/$defs/runtime" }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "crate_name",
+        "version",
+        "revision",
+        "revision_binding",
+        "target_triple",
+        "build_profile",
+        "rustc_version",
+        "artifact_sha256",
+        "artifact_size_bytes"
+      ],
+      "properties": {
+        "crate_name": { "const": "bg-qualification" },
+        "version": { "type": "string", "minLength": 1 },
+        "revision": { "$ref": "#/$defs/revision" },
+        "revision_binding": {
+          "enum": ["embedded-build-revision", "unbound-development"]
+        },
+        "target_triple": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "build_profile": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rustc_version": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "artifact_sha256": { "$ref": "#/$defs/sha256" },
+        "artifact_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine",
+        "version",
+        "device",
+        "queried_build_info",
+        "rust_binding",
+        "rust_binding_version",
+        "api_version",
+        "linkage",
+        "execution_provider",
+        "device_selection",
+        "provider_options",
+        "session_options",
+        "source"
+      ],
+      "properties": {
+        "engine": { "const": "onnxruntime" },
+        "version": { "const": "1.28.0" },
+        "device": { "const": "cpu" },
+        "queried_build_info": { "type": "string", "minLength": 1, "maxLength": 16384 },
+        "rust_binding": { "const": "ort" },
+        "rust_binding_version": { "const": "2.0.0-rc.13" },
+        "api_version": { "const": 27 },
+        "linkage": { "enum": ["static", "unrecorded-development"] },
+        "execution_provider": { "const": "CPUExecutionProvider" },
+        "device_selection": { "const": "explicit-ort-cpu-ep-device" },
+        "provider_options": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpu_arena"],
+          "properties": { "cpu_arena": { "const": true } }
+        },
+        "session_options": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "graph_optimization_level",
+            "intra_threads_policy",
+            "intra_threads"
+          ],
+          "properties": {
+            "graph_optimization_level": { "const": "level3" },
+            "intra_threads_policy": {
+              "const": "logical-cpus-minus-one-clamped-1-8"
+            },
+            "intra_threads": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            }
+          }
+        },
+        "source": { "$ref": "#/$defs/runtimeSource" }
+      }
+    },
+    "runtimeSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["binding", "kind", "locator", "revision", "sha256", "build_flags"],
+          "properties": {
+            "binding": { "const": "unbound-development" },
+            "kind": { "type": "null" },
+            "locator": { "type": "null" },
+            "revision": { "type": "null" },
+            "sha256": { "type": "null" },
+            "build_flags": { "type": "null" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["binding", "kind", "locator", "revision", "sha256", "build_flags"],
+          "properties": {
+            "binding": { "const": "embedded-build-metadata" },
+            "kind": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "locator": { "type": "string", "minLength": 1, "maxLength": 4096 },
+            "revision": { "$ref": "#/$defs/revision" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "build_flags": { "type": "string", "minLength": 1, "maxLength": 16384 }
+          }
+        }
+      ]
+    }
+  }
+}

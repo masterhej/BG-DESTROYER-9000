@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "policy_id": "bgd-balanced-model-preflight-v1",
+  "release_runnable": false,
+  "defined_host": {
+    "host_id": "linux-x64-8-core-16gib-v1",
+    "maximum_peak_rss_bytes": 3221225472
+  },
+  "required_exact_procedural_case_count": 20,
+  "gates": [
+    {
+      "gate_id": "immutable-weight-identity",
+      "purpose": "Bind the experiment to a full upstream revision and exact checkpoint hash and size."
+    },
+    {
+      "gate_id": "checkpoint-redistribution-rights",
+      "purpose": "Require a named written review that the exact checkpoint may be redistributed."
+    },
+    {
+      "gate_id": "training-data-provenance",
+      "purpose": "Require a named written review of disclosed training-data provenance before export work."
+    },
+    {
+      "gate_id": "reproducible-fp32-export",
+      "purpose": "Require two byte-identical strict-load FP32 exports with a pinned toolchain and command."
+    },
+    {
+      "gate_id": "current-ort-standard-operators",
+      "purpose": "Require production Rust current-ORT CPU evidence with no unsupported operators."
+    },
+    {
+      "gate_id": "production-pipeline-contract",
+      "purpose": "Freeze EXIF orientation, preprocessing, postprocessing, alpha bounds, and strength-50 baseline semantics."
+    },
+    {
+      "gate_id": "peak-rss-budget",
+      "purpose": "Reject the reusable CPU session if one-image peak RSS exceeds the defined 3 GiB host budget."
+    },
+    {
+      "gate_id": "private-banner-preservation",
+      "purpose": "Require the non-public reported-banner regression to pass without storing its image."
+    },
+    {
+      "gate_id": "exact-procedural-guardrails",
+      "purpose": "Require all 20 exact-procedural raw-alpha guardrails at strength 50; one showcase never qualifies."
+    }
+  ],
+  "promotion_interlock": "A passing preflight can permit full parity work only. It never approves a runtime artifact, models/manifest.json entry, release UI entry, or package."
+}

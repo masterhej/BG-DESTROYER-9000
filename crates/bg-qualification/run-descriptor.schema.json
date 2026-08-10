@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/qualification-run-descriptor-v2.json",
+  "title": "BG Destroyer 9000 qualification run descriptor v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "producer_version",
+    "producer_revision",
+    "runner",
+    "corpus",
+    "metric_protocol",
+    "inference_version",
+    "preprocessing_contract",
+    "postprocessing_contract",
+    "removal_strength",
+    "model",
+    "cases"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "producer_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "producer_revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "runner": { "$ref": "#/$defs/runner" },
+    "corpus": { "$ref": "#/$defs/corpus" },
+    "metric_protocol": { "const": "bgd-alpha-quality-v1" },
+    "inference_version": { "const": "1.28.0" },
+    "preprocessing_contract": { "const": "bg-inference-oriented-rgb-v2" },
+    "postprocessing_contract": { "const": "bg-inference-final-alpha-u8-v1" },
+    "removal_strength": { "const": 50 },
+    "model": { "$ref": "#/$defs/model" },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/case" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*[\\\\:\\u0000]).+$"
+    },
+    "corpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "manifest_path", "manifest_sha256", "manifest_size_bytes"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "manifest_path": { "$ref": "#/$defs/relativePath" },
+        "manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "manifest_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216
+        }
+      }
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "build_manifest_path",
+        "build_manifest_sha256",
+        "build_manifest_size_bytes"
+      ],
+      "properties": {
+        "build_manifest_path": { "$ref": "#/$defs/relativePath" },
+        "build_manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "build_manifest_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "contract_sha256",
+        "contract_size_bytes",
+        "artifact_sha256",
+        "artifact_size_bytes"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "contract_sha256": { "$ref": "#/$defs/sha256" },
+        "contract_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "artifact_sha256": { "$ref": "#/$defs/sha256" },
+        "artifact_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "input_path",
+        "input_sha256",
+        "input_size_bytes",
+        "output_width",
+        "output_height"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "input_path": { "$ref": "#/$defs/relativePath" },
+        "input_sha256": { "$ref": "#/$defs/sha256" },
+        "input_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        },
+        "output_width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "output_height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    }
+  }
+}

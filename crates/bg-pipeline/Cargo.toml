@@ -1,0 +1,21 @@
+[package]
+name = "bg-pipeline"
+description = "Shared non-Tauri image-operation executor for BG Destroyer 9000"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+bg-core = { path = "../bg-core" }
+bg-inference = { path = "../bg-inference" }
+bg-io = { path = "../bg-io" }
+image.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

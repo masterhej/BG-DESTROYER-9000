@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/codec-independent-decode-receipt-v1.json",
+  "title": "BG Destroyer 9000 qualification-only independent decode receipt v1",
+  "$comment": "This is the honest first version of the subordinate receipt required by the v2 fixture/run lane. It is not a v2 receipt. receipt_sha256 uses bgd-contract-value-canonical-json-sha256-v1 with contract bgd-codec-independent-decode-receipt-v1 and omits only receipt_sha256. The authoritative validator parses and cross-binds the exact input container and exact output planes; it does not execute or certify the decoder.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "receipt_id",
+    "self_hash_contract",
+    "receipt_sha256",
+    "qualification_only",
+    "promotion_evidence_eligible",
+    "generator",
+    "invocation",
+    "result",
+    "timing",
+    "exit"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "receipt_id": { "const": "bgd-codec-independent-decode-receipt-v1" },
+    "self_hash_contract": {
+      "const": "bgd-contract-value-canonical-json-sha256-v1"
+    },
+    "receipt_sha256": { "$ref": "#/$defs/sha256" },
+    "qualification_only": { "const": true },
+    "promotion_evidence_eligible": { "const": false },
+    "generator": { "$ref": "#/$defs/generator" },
+    "invocation": { "$ref": "#/$defs/invocation" },
+    "result": { "$ref": "#/$defs/result" },
+    "timing": { "$ref": "#/$defs/timing" },
+    "exit": { "$ref": "#/$defs/successExit" }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "hashSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size_bytes"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 2147483648 }
+      }
+    },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "generator_id",
+        "implementation_family",
+        "immutable_revision",
+        "source_archive_sha256",
+        "protocol_id",
+        "executable",
+        "recipe"
+      ],
+      "properties": {
+        "generator_id": { "$ref": "#/$defs/id" },
+        "implementation_family": { "$ref": "#/$defs/id" },
+        "immutable_revision": { "$ref": "#/$defs/revision" },
+        "source_archive_sha256": { "$ref": "#/$defs/sha256" },
+        "protocol_id": { "$ref": "#/$defs/id" },
+        "executable": { "$ref": "#/$defs/hashSize" },
+        "recipe": { "$ref": "#/$defs/hashSize" }
+      }
+    },
+    "inputContainer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "role", "sha256", "size_bytes", "media_type"],
+      "properties": {
+        "artifact_id": { "$ref": "#/$defs/id" },
+        "role": {
+          "enum": [
+            "candidate-container",
+            "expected-container",
+            "input-container"
+          ]
+        },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        },
+        "media_type": { "const": "image/avif" }
+      }
+    },
+    "invocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invocation_sha256",
+        "input_container",
+        "environment",
+        "network_access",
+        "system_codec_access",
+        "process_isolation",
+        "timeout_milliseconds",
+        "address_space_limit_bytes",
+        "worker_limit"
+      ],
+      "properties": {
+        "invocation_sha256": {
+          "allOf": [{ "$ref": "#/$defs/sha256" }],
+          "description": "Canonical hash of this invocation without invocation_sha256 under bgd-codec-independent-decode-invocation-v1."
+        },
+        "input_container": { "$ref": "#/$defs/inputContainer" },
+        "environment": { "const": [] },
+        "network_access": { "const": "forbidden" },
+        "system_codec_access": { "const": "forbidden" },
+        "process_isolation": { "const": "fresh-process" },
+        "timeout_milliseconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600000
+        },
+        "address_space_limit_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 34359738368
+        },
+        "worker_limit": { "const": 1 }
+      }
+    },
+    "pixelFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pixel_contract",
+        "width",
+        "height",
+        "rgba_sha256",
+        "alpha_sha256",
+        "alpha_min",
+        "alpha_max",
+        "alpha_level_count",
+        "transparent_pixel_count",
+        "partial_alpha_pixel_count",
+        "opaque_pixel_count",
+        "hidden_rgb_nonzero_transparent_pixel_count",
+        "hidden_rgb_sha256",
+        "orientation_contract",
+        "color_contract",
+        "alpha_contract"
+      ],
+      "properties": {
+        "pixel_contract": { "const": "oriented-straight-rgba8-v1" },
+        "width": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "rgba_sha256": { "$ref": "#/$defs/sha256" },
+        "alpha_sha256": { "$ref": "#/$defs/sha256" },
+        "alpha_min": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "alpha_max": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "alpha_level_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "transparent_pixel_count": { "type": "integer", "minimum": 0 },
+        "partial_alpha_pixel_count": { "type": "integer", "minimum": 0 },
+        "opaque_pixel_count": { "type": "integer", "minimum": 0 },
+        "hidden_rgb_nonzero_transparent_pixel_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hidden_rgb_sha256": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }]
+        },
+        "orientation_contract": { "$ref": "#/$defs/id" },
+        "color_contract": { "const": "srgb8-v1" },
+        "alpha_contract": { "const": "straight-unassociated-dirty-v1" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "rgba_artifact_id",
+        "rgba_sha256",
+        "rgba_size_bytes",
+        "alpha_artifact_id",
+        "alpha_sha256",
+        "alpha_size_bytes",
+        "pixel_facts",
+        "pixel_facts_sha256"
+      ],
+      "properties": {
+        "outcome": { "const": "decoded-rgba8" },
+        "rgba_artifact_id": { "$ref": "#/$defs/id" },
+        "rgba_sha256": { "$ref": "#/$defs/sha256" },
+        "rgba_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        },
+        "alpha_artifact_id": { "$ref": "#/$defs/id" },
+        "alpha_sha256": { "$ref": "#/$defs/sha256" },
+        "alpha_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        },
+        "pixel_facts": { "$ref": "#/$defs/pixelFacts" },
+        "pixel_facts_sha256": {
+          "allOf": [{ "$ref": "#/$defs/sha256" }],
+          "description": "Canonical hash under bgd-codec-oriented-pixel-facts-v1."
+        }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "started_at_utc",
+        "finished_at_utc",
+        "duration_milliseconds"
+      ],
+      "properties": {
+        "started_at_utc": { "$ref": "#/$defs/timestamp" },
+        "finished_at_utc": { "$ref": "#/$defs/timestamp" },
+        "duration_milliseconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600000
+        }
+      }
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{3})?Z$"
+    },
+    "successExit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code", "signal", "timed_out"],
+      "properties": {
+        "kind": { "const": "success" },
+        "code": { "const": 0 },
+        "signal": { "type": "null" },
+        "timed_out": { "const": false }
+      }
+    }
+  }
+}

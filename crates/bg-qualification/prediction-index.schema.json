@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/qualification-prediction-index-v2.json",
+  "title": "BG Destroyer 9000 qualification prediction index v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "prediction_set_id",
+    "model_id",
+    "corpus_id",
+    "corpus_manifest_sha256",
+    "metric_protocol",
+    "provenance",
+    "predictions"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "prediction_set_id": { "$ref": "#/$defs/id" },
+    "model_id": { "$ref": "#/$defs/id" },
+    "corpus_id": { "$ref": "#/$defs/id" },
+    "corpus_manifest_sha256": { "$ref": "#/$defs/sha256" },
+    "metric_protocol": { "const": "bgd-alpha-quality-v1" },
+    "provenance": { "$ref": "#/$defs/provenance" },
+    "predictions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/prediction" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*[\\\\:\\u0000]).+$"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["producer", "runner", "model", "inference", "contracts", "numeric_settings"],
+      "properties": {
+        "producer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["application", "version", "revision"],
+          "properties": {
+            "application": { "const": "bg-destroyer-9000" },
+            "version": { "type": "string", "minLength": 1 },
+            "revision": { "$ref": "#/$defs/revision" }
+          }
+        },
+        "runner": { "$ref": "#/$defs/runner" },
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["artifact_sha256", "manifest_sha256"],
+          "properties": {
+            "artifact_sha256": { "$ref": "#/$defs/sha256" },
+            "manifest_sha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "inference": {
+          "$ref": "runner-build-manifest.schema.json#/$defs/runtime"
+        },
+        "contracts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["preprocessing", "postprocessing"],
+          "properties": {
+            "preprocessing": { "const": "bg-inference-oriented-rgb-v2" },
+            "postprocessing": { "const": "bg-inference-final-alpha-u8-v1" }
+          }
+        },
+        "numeric_settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["removal_strength"],
+          "properties": { "removal_strength": { "const": 50 } }
+        }
+      }
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_path",
+        "artifact_sha256",
+        "artifact_size_bytes",
+        "build_manifest_path",
+        "build_manifest_sha256",
+        "build_manifest_size_bytes",
+        "target_triple",
+        "build_profile",
+        "rustc_version"
+      ],
+      "properties": {
+        "artifact_path": { "$ref": "#/$defs/relativePath" },
+        "artifact_sha256": { "$ref": "#/$defs/sha256" },
+        "artifact_size_bytes": { "type": "integer", "minimum": 1, "maximum": 1073741824 },
+        "build_manifest_path": { "$ref": "#/$defs/relativePath" },
+        "build_manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "build_manifest_size_bytes": { "type": "integer", "minimum": 1, "maximum": 1048576 },
+        "target_triple": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "build_profile": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rustc_version": { "type": "string", "minLength": 1, "maxLength": 1024 }
+      }
+    },
+    "prediction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "path", "sha256", "size_bytes", "shape", "dtype"],
+      "properties": {
+        "case_id": { "$ref": "#/$defs/id" },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 536870912 },
+        "shape": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": 1, "maximum": 65535 },
+            { "type": "integer", "minimum": 1, "maximum": 65535 }
+          ],
+          "items": false
+        },
+        "dtype": { "const": "uint8" }
+      }
+    }
+  }
+}

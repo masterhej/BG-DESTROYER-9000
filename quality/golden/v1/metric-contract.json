@@ -1,0 +1,235 @@
+{
+  "schema_version": 1,
+  "contract_id": "bgd-alpha-quality-v1",
+  "protocol_id": "bgd-alpha-quality-v1",
+  "inputs": {
+    "alpha_rank": 2,
+    "alpha_value_domain": [
+      0.0,
+      1.0
+    ],
+    "finite_only": true,
+    "silent_repair": "forbidden",
+    "full_frame_default": true,
+    "region": {
+      "dtype": "bool",
+      "shape": "alpha-shape",
+      "minimum_selected_pixels": 1
+    }
+  },
+  "metrics": {
+    "sad": {
+      "formula_id": "sum-absolute-error",
+      "divisor": 1000.0
+    },
+    "mse": {
+      "formula_id": "mean-squared-error",
+      "normalization": "selected-pixel-count"
+    },
+    "gradient": {
+      "formula_id": "sum-squared-gradient-magnitude-error",
+      "divisor": 1000.0,
+      "gaussian_sigma": 1.4,
+      "kernel_truncation_epsilon": 0.01,
+      "kernel_normalization": "unit-l2",
+      "border_extension": "nearest",
+      "region_application": "after-full-frame-filtering"
+    },
+    "connectivity": {
+      "formula_id": "alpha-matting-connectivity-error",
+      "divisor": 1000.0,
+      "threshold_levels": [
+        0.0,
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0
+      ],
+      "component_connectivity": 4,
+      "component_tie_break": "earliest-row-major-pixel",
+      "phi_threshold": 0.15,
+      "region_application": "zero-outside-before-connectivity"
+    },
+    "opaque_recall": {
+      "formula_id": "foreground-decision-recall",
+      "ground_truth_minimum": 0.999999999999,
+      "prediction_minimum": 0.5,
+      "undefined_value": null
+    },
+    "empty_scene_false_positive": {
+      "formula_id": "foreground-decision-rate-on-background",
+      "ground_truth_maximum": 1e-12,
+      "prediction_minimum": 0.5,
+      "undefined_value": null
+    }
+  },
+  "derived_metrics": {
+    "empty_scene_mean_absolute_error": {
+      "formula_id": "sad-times-divisor-divided-by-pixel-count",
+      "sad_multiplier": 1000.0
+    }
+  },
+  "aggregation": {
+    "case": "one-scalar-per-defined-metric",
+    "source_group": "macro-mean-of-case-metrics",
+    "overall_gate": "macro-mean-of-exact-tier-source-group-sad-means",
+    "category_gate": "macro-mean-of-exact-tier-source-group-sad-means-within-category"
+  },
+  "promotion_policy": {
+    "automatic_gate_evidence_tiers": [
+      "exact-procedural-alpha",
+      "exact-recomposited-alpha"
+    ],
+    "required_removal_strength": 50,
+    "group_balanced_sad": {
+      "candidate_to_baseline_ratio_maximum": 0.8,
+      "denominator_floor": 1e-6
+    },
+    "exact_tier_category_sad": {
+      "candidate_to_baseline_ratio_maximum": 1.05,
+      "denominator_floor": 1e-6
+    },
+    "absolute_guardrails": {
+      "opaque_recall_minimum": 0.98,
+      "empty_scene_false_positive_maximum": 0.001,
+      "empty_scene_mean_absolute_error_maximum": 0.01
+    }
+  },
+  "reference_verification": {
+    "absolute_tolerance": 1e-12,
+    "relative_tolerance": 1e-12
+  },
+  "reference_vectors": [
+    {
+      "id": "perfect-mixed",
+      "shape": [
+        3,
+        3
+      ],
+      "ground_truth": [
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        1.0,
+        1.0,
+        0.25,
+        0.75,
+        0.0
+      ],
+      "prediction": [
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        1.0,
+        1.0,
+        0.25,
+        0.75,
+        0.0
+      ],
+      "expected": {
+        "sad": 0.0,
+        "mse": 0.0,
+        "gradient": 0.0,
+        "connectivity": 0.0,
+        "opaque_recall": 1.0,
+        "empty_scene_false_positive": 0.0
+      }
+    },
+    {
+      "id": "structured-error",
+      "shape": [
+        4,
+        4
+      ],
+      "ground_truth": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        0.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "prediction": [
+        0.0,
+        0.6,
+        0.0,
+        0.0,
+        0.0,
+        0.4,
+        1.0,
+        0.0,
+        0.0,
+        0.8,
+        0.2,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "expected": {
+        "sad": 0.0016999999999999997,
+        "mse": 0.053125,
+        "gradient": 0.0009082480073639423,
+        "connectivity": 0.0017000000000000001,
+        "opaque_recall": 0.6666666666666666,
+        "empty_scene_false_positive": 0.08333333333333333
+      }
+    },
+    {
+      "id": "empty-false-positive",
+      "shape": [
+        3,
+        3
+      ],
+      "ground_truth": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "prediction": [
+        0.0,
+        0.1,
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "expected": {
+        "sad": 0.0006,
+        "mse": 0.02888888888888889,
+        "gradient": 0.00030750473977707613,
+        "connectivity": 0.0005,
+        "opaque_recall": null,
+        "empty_scene_false_positive": 0.1111111111111111
+      }
+    }
+  ]
+}

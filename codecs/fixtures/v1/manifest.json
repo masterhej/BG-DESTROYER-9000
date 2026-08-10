@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "manifest_id": "bgd-codec-fixtures-v1",
+  "qualification_only": true,
+  "media_storage": "external-cache-only",
+  "fixture_status": {
+    "avif_decode": "incomplete",
+    "avif_encode": "incomplete",
+    "heif_decode": "blocked-legal"
+  },
+  "candidate_execution_contract": {
+    "implementation_status": "contracts-implemented-runner-pending",
+    "fixture_manifest_is_execution_evidence": false,
+    "fixture_definition_can_promote": false,
+    "pending_payload_bridges": [
+      "avif-encode-candidate-container-independent-decode-cross-binding"
+    ],
+    "required_descriptor_bindings": [
+      "candidate-contract-sha256",
+      "candidate-record-sha256",
+      "candidate-registry-sha256",
+      "execution-options-sha256",
+      "fixture-artifact-root-sha256",
+      "fixture-manifest-sha256",
+      "producer-revision",
+      "producer-runner-sha256",
+      "producer-runtime-sha256",
+      "producer-target",
+      "producer-toolchain-sha256"
+    ],
+    "required_result_bindings": [
+      "per-case-result-index-sha256",
+      "resolved-run-identity",
+      "result-artifacts-root-sha256",
+      "result-attestation-self-sha256",
+      "run-descriptor-sha256"
+    ]
+  },
+  "coverage_contract": {
+    "avif_decode": {
+      "accepted": [
+        "clap-before-orientation",
+        "hidden-rgb-alpha-zero",
+        "icc-cicp-precedence",
+        "irot-and-imir",
+        "portrait-landscape-square",
+        "still-rgb8",
+        "still-rgba8-premultiplied",
+        "still-rgba8-straight",
+        "yuv-range-and-matrix"
+      ],
+      "rejected": [
+        "declared-resource-limit",
+        "gain-map",
+        "grid-derived-image",
+        "image-sequence",
+        "invalid-extent-or-item-graph",
+        "sample-transform",
+        "truncated-or-malformed",
+        "unsupported-bit-depth-or-hdr",
+        "unsupported-brand-or-codec"
+      ]
+    },
+    "avif_encode": {
+      "accepted": [
+        "deterministic-bounded-workers",
+        "hidden-rgb-alpha-zero",
+        "quality-100-lossy",
+        "rgb8-quality-range",
+        "rgba8-soft-alpha-exact",
+        "yuv444-full-range"
+      ],
+      "rejected": [
+        "alpha-quality-not-100",
+        "dimension-pixel-allocation-limit",
+        "quality-out-of-range",
+        "unsupported-bit-depth-or-chroma",
+        "worker-limit"
+      ]
+    },
+    "heif_decode": {
+      "accepted": [
+        "hidden-rgb-alpha-zero",
+        "icc-cicp-precedence",
+        "irot-imir-clap",
+        "portrait-landscape-square",
+        "still-hevc-rgb8",
+        "still-hevc-rgba8-premultiplied",
+        "still-hevc-rgba8-straight",
+        "yuv-range-and-matrix"
+      ],
+      "rejected": [
+        "declared-resource-limit",
+        "gain-map",
+        "grid-derived-image",
+        "image-sequence",
+        "invalid-extent-or-item-graph",
+        "non-hevc-codec",
+        "sample-transform",
+        "truncated-or-malformed",
+        "unsupported-bit-depth-or-hdr",
+        "unsupported-brand"
+      ]
+    }
+  },
+  "generators": [],
+  "licenses": [],
+  "artifacts": [],
+  "cases": []
+}

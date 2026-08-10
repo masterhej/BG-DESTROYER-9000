@@ -1,0 +1,615 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bgdestroyer9000.org/schemas/codec-fixture-manifest-v2.json",
+  "title": "BG Destroyer 9000 qualification-only codec fixture manifest v2",
+  "$comment": "The Python v2 validator is authoritative. Every accepted decode and encode case references a parsed bgd-codec-independent-decode-receipt-v1. Canonical hashes use bgd-contract-value-canonical-json-sha256-v1: UTF-8 JSON with sorted keys and separators ',' and ':', no floats or duplicate keys, wrapped as {contract,value}; self-hashes omit only their named self-hash field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "qualification_only",
+    "media_storage",
+    "execution_evidence_separate",
+    "fixture_status",
+    "coverage_contract_id",
+    "coverage_contract_sha256",
+    "coverage_contract",
+    "coverage",
+    "generators",
+    "licenses",
+    "artifacts",
+    "cases"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "manifest_id": { "const": "bgd-codec-fixtures-v2" },
+    "qualification_only": { "const": true },
+    "media_storage": { "const": "external-cache-only" },
+    "execution_evidence_separate": { "const": true },
+    "fixture_status": { "$ref": "#/$defs/fixtureStatus" },
+    "coverage_contract_id": { "const": "bgd-codec-fixture-coverage-v2" },
+    "coverage_contract_sha256": { "$ref": "#/$defs/sha256" },
+    "coverage_contract": { "$ref": "#/$defs/coverageContract" },
+    "coverage": { "$ref": "#/$defs/coverage" },
+    "generators": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/generator" }
+    },
+    "licenses": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/license" }
+    },
+    "artifacts": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": { "$ref": "#/$defs/artifact" }
+    },
+    "cases": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": { "$ref": "#/$defs/case" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "safeText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001f\\uD800-\\uDFFF]+$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!\\s)(?!.*\\s$)(?!/)(?!.*//)(?!.*/$)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*[\\\\:\\u0000-\\u001f\\uD800-\\uDFFF]).+$"
+    },
+    "fileBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size_bytes"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        }
+      }
+    },
+    "fixtureDefinitionStatus": {
+      "enum": ["incomplete", "blocked-legal", "definition-rejected"]
+    },
+    "fixtureStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["avif_decode", "avif_encode", "heif_decode"],
+      "properties": {
+        "avif_decode": {
+          "enum": ["incomplete", "definition-rejected"]
+        },
+        "avif_encode": {
+          "enum": ["incomplete", "definition-rejected"]
+        },
+        "heif_decode": { "const": "blocked-legal" }
+      }
+    },
+    "idArray": {
+      "type": "array",
+      "maxItems": 5000,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/id" }
+    },
+    "coverageContract": {
+      "const": {
+        "avif-decode": {
+          "accepted": [
+            "clap-before-orientation",
+            "hidden-rgb-alpha-zero",
+            "icc-cicp-precedence",
+            "irot-and-imir",
+            "portrait-landscape-square",
+            "still-rgb8",
+            "still-rgba8-premultiplied",
+            "still-rgba8-straight",
+            "yuv-range-and-matrix"
+          ],
+          "rejected": [
+            "declared-resource-limit",
+            "gain-map",
+            "grid-derived-image",
+            "image-sequence",
+            "invalid-extent-or-item-graph",
+            "sample-transform",
+            "truncated-or-malformed",
+            "unsupported-bit-depth-or-hdr",
+            "unsupported-brand-or-codec"
+          ]
+        },
+        "avif-encode": {
+          "accepted": [
+            "deterministic-bounded-workers",
+            "hidden-rgb-alpha-zero",
+            "quality-100-lossy",
+            "rgb8-quality-range",
+            "rgba8-soft-alpha-exact",
+            "yuv444-full-range"
+          ],
+          "rejected": [
+            "alpha-quality-not-100",
+            "dimension-pixel-allocation-limit",
+            "quality-out-of-range",
+            "unsupported-bit-depth-or-chroma",
+            "worker-limit"
+          ]
+        },
+        "heif-decode": {
+          "accepted": [
+            "hidden-rgb-alpha-zero",
+            "icc-cicp-precedence",
+            "irot-imir-clap",
+            "portrait-landscape-square",
+            "still-hevc-rgb8",
+            "still-hevc-rgba8-premultiplied",
+            "still-hevc-rgba8-straight",
+            "yuv-range-and-matrix"
+          ],
+          "rejected": [
+            "declared-resource-limit",
+            "gain-map",
+            "grid-derived-image",
+            "image-sequence",
+            "invalid-extent-or-item-graph",
+            "non-hevc-codec",
+            "sample-transform",
+            "truncated-or-malformed",
+            "unsupported-bit-depth-or-hdr",
+            "unsupported-brand"
+          ]
+        }
+      }
+    },
+    "coverageObservedGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_ids", "accepted", "rejected", "complete"],
+      "properties": {
+        "case_ids": { "$ref": "#/$defs/idArray" },
+        "accepted": { "$ref": "#/$defs/idArray" },
+        "rejected": { "$ref": "#/$defs/idArray" },
+        "complete": { "const": false }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["avif-decode", "avif-encode", "heif-decode"],
+      "properties": {
+        "avif-decode": { "$ref": "#/$defs/coverageObservedGroup" },
+        "avif-encode": { "$ref": "#/$defs/coverageObservedGroup" },
+        "heif-decode": { "$ref": "#/$defs/coverageObservedGroup" }
+      }
+    },
+    "license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "license_id",
+        "spdx",
+        "distribution",
+        "review_status",
+        "reviewer_name",
+        "review_date",
+        "evidence"
+      ],
+      "properties": {
+        "license_id": { "$ref": "#/$defs/id" },
+        "spdx": { "$ref": "#/$defs/safeText" },
+        "distribution": {
+          "enum": ["redistributable", "restricted", "pending"]
+        },
+        "review_status": { "enum": ["approved", "rejected", "pending"] },
+        "reviewer_name": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/safeText" }]
+        },
+        "review_date": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+          ]
+        },
+        "evidence": { "$ref": "#/$defs/fileBinding" }
+      }
+    },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "generator_id",
+        "role",
+        "name",
+        "version",
+        "implementation_family",
+        "independent_of_candidate",
+        "immutable_revision",
+        "source_archive",
+        "executable",
+        "recipe",
+        "protocol_id",
+        "license_id"
+      ],
+      "properties": {
+        "generator_id": { "$ref": "#/$defs/id" },
+        "role": {
+          "enum": [
+            "input-container-generator",
+            "input-raster-generator",
+            "independent-reference",
+            "malformed-mutator"
+          ]
+        },
+        "name": { "$ref": "#/$defs/safeText" },
+        "version": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+        },
+        "implementation_family": { "$ref": "#/$defs/id" },
+        "independent_of_candidate": { "type": "boolean" },
+        "immutable_revision": { "$ref": "#/$defs/revision" },
+        "source_archive": {
+          "allOf": [{ "$ref": "#/$defs/fileBinding" }],
+          "description": "A verified external-cache file binding, not an unverified URL-only claim."
+        },
+        "executable": { "$ref": "#/$defs/fileBinding" },
+        "recipe": { "$ref": "#/$defs/fileBinding" },
+        "protocol_id": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+        },
+        "license_id": { "$ref": "#/$defs/id" }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "role",
+        "path",
+        "sha256",
+        "size_bytes",
+        "media_type",
+        "generator_id",
+        "license_id"
+      ],
+      "properties": {
+        "artifact_id": { "$ref": "#/$defs/id" },
+        "role": {
+          "enum": [
+            "input-container",
+            "input-rgba",
+            "expected-container",
+            "expected-rgba",
+            "expected-alpha",
+            "independent-decode-receipt"
+          ]
+        },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        },
+        "media_type": {
+          "enum": [
+            "image/avif",
+            "application/x-bgd-rgba8",
+            "application/x-bgd-alpha8",
+            "application/vnd.bgd.independent-decode-receipt+json"
+          ]
+        },
+        "generator_id": { "$ref": "#/$defs/id" },
+        "license_id": { "$ref": "#/$defs/id" }
+      }
+    },
+    "pixelFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pixel_contract",
+        "width",
+        "height",
+        "rgba_sha256",
+        "alpha_sha256",
+        "alpha_min",
+        "alpha_max",
+        "alpha_level_count",
+        "transparent_pixel_count",
+        "partial_alpha_pixel_count",
+        "opaque_pixel_count",
+        "hidden_rgb_nonzero_transparent_pixel_count",
+        "hidden_rgb_sha256",
+        "orientation_contract",
+        "color_contract",
+        "alpha_contract"
+      ],
+      "properties": {
+        "pixel_contract": {
+          "enum": ["source-straight-rgba8-v1", "oriented-straight-rgba8-v1"]
+        },
+        "width": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "rgba_sha256": { "$ref": "#/$defs/sha256" },
+        "alpha_sha256": { "$ref": "#/$defs/sha256" },
+        "alpha_min": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "alpha_max": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "alpha_level_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "transparent_pixel_count": { "type": "integer", "minimum": 0 },
+        "partial_alpha_pixel_count": { "type": "integer", "minimum": 0 },
+        "opaque_pixel_count": { "type": "integer", "minimum": 0 },
+        "hidden_rgb_nonzero_transparent_pixel_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hidden_rgb_sha256": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }]
+        },
+        "orientation_contract": { "$ref": "#/$defs/id" },
+        "color_contract": { "const": "srgb8-v1" },
+        "alpha_contract": { "const": "straight-unassociated-dirty-v1" }
+      }
+    },
+    "sourcePixelFacts": {
+      "allOf": [
+        { "$ref": "#/$defs/pixelFacts" },
+        {
+          "properties": {
+            "pixel_contract": { "const": "source-straight-rgba8-v1" },
+            "orientation_contract": { "const": "identity" }
+          }
+        }
+      ]
+    },
+    "orientedPixelFacts": {
+      "allOf": [
+        { "$ref": "#/$defs/pixelFacts" },
+        {
+          "properties": {
+            "pixel_contract": { "const": "oriented-straight-rgba8-v1" }
+          }
+        }
+      ]
+    },
+    "decodeOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["apply_container_transforms"],
+      "properties": {
+        "apply_container_transforms": { "const": true }
+      }
+    },
+    "encodeOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "color_quality",
+        "alpha_quality",
+        "bit_depth",
+        "chroma",
+        "range",
+        "alpha_mode",
+        "speed",
+        "worker_limit",
+        "metadata_policy"
+      ],
+      "properties": {
+        "width": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "height": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "color_quality": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "alpha_quality": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "bit_depth": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "chroma": {
+          "enum": ["monochrome", "yuv420", "yuv422", "yuv444", "unsupported"]
+        },
+        "range": { "enum": ["full", "limited", "unsupported"] },
+        "alpha_mode": {
+          "enum": [
+            "straight-unassociated-dirty",
+            "premultiplied",
+            "unsupported"
+          ]
+        },
+        "speed": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "worker_limit": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "metadata_policy": { "enum": ["strip", "preserve", "unsupported"] }
+      }
+    },
+    "executionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "entrypoint",
+        "input_artifact_id",
+        "decode",
+        "encode"
+      ],
+      "properties": {
+        "contract_id": { "const": "bgd-codec-case-execution-request-v2" },
+        "entrypoint": { "enum": ["candidate-decode", "candidate-encode"] },
+        "input_artifact_id": { "$ref": "#/$defs/id" },
+        "decode": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/decodeOptions" }]
+        },
+        "encode": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/encodeOptions" }]
+        }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "dimensions",
+        "alpha",
+        "max_rgb_channel_delta",
+        "max_rgb_absolute_error_sum"
+      ],
+      "properties": {
+        "mode": { "enum": ["exact-rgba8", "bounded-rgb8-exact-alpha"] },
+        "dimensions": { "const": "exact" },
+        "alpha": { "const": "exact" },
+        "max_rgb_channel_delta": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "max_rgb_absolute_error_sum": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rejection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error_code",
+        "stage",
+        "full_decode_started",
+        "partial_output_created"
+      ],
+      "properties": {
+        "error_code": { "$ref": "#/$defs/id" },
+        "stage": {
+          "enum": ["container-probe", "decode", "encode-options", "encode"]
+        },
+        "full_decode_started": { "type": "boolean" },
+        "partial_output_created": { "const": false }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "reference_generator_id",
+        "container_artifact_id",
+        "rgba_artifact_id",
+        "alpha_artifact_id",
+        "independent_decode_receipt_artifact_id",
+        "pixel_facts",
+        "comparison",
+        "rejection"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "decoded-rgba8",
+            "encoded-container-and-independent-rgba8",
+            "typed-rejection"
+          ]
+        },
+        "reference_generator_id": { "$ref": "#/$defs/nullableId" },
+        "container_artifact_id": { "$ref": "#/$defs/nullableId" },
+        "rgba_artifact_id": { "$ref": "#/$defs/nullableId" },
+        "alpha_artifact_id": { "$ref": "#/$defs/nullableId" },
+        "independent_decode_receipt_artifact_id": {
+          "$ref": "#/$defs/nullableId"
+        },
+        "pixel_facts": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/orientedPixelFacts" }
+          ]
+        },
+        "comparison": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/comparison" }]
+        },
+        "rejection": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/rejection" }]
+        }
+      }
+    },
+    "nullableId": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "gate",
+        "disposition",
+        "semantic_classes",
+        "input_artifact_id",
+        "execution_request",
+        "execution_request_sha256",
+        "input_pixel_facts",
+        "expected"
+      ],
+      "properties": {
+        "case_id": { "$ref": "#/$defs/id" },
+        "gate": { "enum": ["avif-decode", "avif-encode", "heif-decode"] },
+        "disposition": { "enum": ["accepted", "rejected"] },
+        "semantic_classes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "input_artifact_id": { "$ref": "#/$defs/id" },
+        "execution_request": { "$ref": "#/$defs/executionRequest" },
+        "execution_request_sha256": { "$ref": "#/$defs/sha256" },
+        "input_pixel_facts": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sourcePixelFacts" }]
+        },
+        "expected": { "$ref": "#/$defs/expected" }
+      }
+    }
+  }
+}

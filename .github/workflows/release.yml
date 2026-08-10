@@ -1,0 +1,81 @@
+name: Native release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # Tauri's pinned linuxdeploy has an old strip; this official linuxdeploy
+  # switch preserves host libraries while Cargo strips the release executable.
+  NO_STRIP: "1"
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: Windows x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - name: macOS Apple Silicon
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - name: macOS Intel legacy
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            build_ort: true
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup target add ${{ matrix.target }}
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Build current ONNX Runtime for Intel macOS
+        if: matrix.build_ort
+        shell: bash
+        run: |
+          scripts/build-ort-macos-intel.sh "$RUNNER_TEMP/ort-build"
+          echo "ORT_LIB_LOCATION=$RUNNER_TEMP/ort-build/onnxruntime/build/MacOS/Release" >> "$GITHUB_ENV"
+          echo "ORT_LIB_PROFILE=Release" >> "$GITHUB_ENV"
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: v__VERSION__
+          releaseName: BG Destroyer 9000 v__VERSION__
+          releaseBody: See the changelog and attached checksums for this release.
+          releaseDraft: true
+          prerelease: false
+          args: --target ${{ matrix.target }}
+      - name: Generate and upload package checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          checksum_file="$RUNNER_TEMP/BG-Destroyer-9000-${{ matrix.target }}-SHA256SUMS.txt"
+          node scripts/write-checksums.mjs "target/${{ matrix.target }}/release/bundle" "$checksum_file"
+          gh release upload "$GITHUB_REF_NAME" "$checksum_file" --clobber
