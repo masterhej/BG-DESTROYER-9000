@@ -195,6 +195,27 @@ lineage or replace a named human review. Result v2 therefore fixes
 `independent_implementation_review_complete=false`. Candidate and independent
 process intervals must also fit inside the exact attested run interval.
 
+Additional AVIF qualification diagnostics now live beside the existing probes:
+
+- `tools/codec-probes/avif-independent-cross-binding`: candidate encode to
+  structurally disjoint `libgav1` independent decode with container/sample/plane
+  cross-binding facts;
+- `tools/codec-qualification/run_avif_corpus_v2.py`: descriptor-bound corpus
+  diagnostic report (not a v2 result attestation);
+- `tools/codec-qualification/run_avif_semantic_evidence_v2.py`: definition-input
+  hidden-RGB/soft-alpha semantic evidence over the frozen procedural raster;
+- `tools/codec-qualification/run_avif_determinism_v2.py`: fresh-process independent
+  join determinism check across two temporary outputs;
+- `tools/codec-qualification/validate_external_fixture_license.py`: external fixture
+  license evidence contract with mandatory `human_license_approval=false` until
+  reviewed;
+- `tools/codec-qualification/fuzz_avif_production_entry.py`: production-entry fuzz
+  corpus index plus optional malformed-input corpus materialization
+  (`--write-corpus`, `--validate-corpus`). Native sanitizer execution against the
+  production decode entry point remains outstanding.
+
+See `docs/codec-qualification/external-fixture-license-contract.md`.
+
 The fixture-bound independent executable has an additional, separate Linux x64
 diagnostic build record at
 `docs/codec-qualification/libgav1-independent-runner-build-contract.md`. It binds

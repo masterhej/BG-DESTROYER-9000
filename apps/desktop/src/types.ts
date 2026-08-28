@@ -14,6 +14,7 @@ export type JobStage =
   | "inference"
   | "postprocessing"
   | "resizing"
+  | "compositing"
   | "encoding"
   | "persisting";
 
@@ -25,6 +26,11 @@ export interface ImageCandidate {
 
 export interface QueueItem extends ImageCandidate {
   id: string;
+  /**
+   * A frontend-only run number for deliberate repeat processing of one source.
+   * It never crosses IPC or becomes a filename contract.
+   */
+  variantNumber?: number;
   state: JobState;
   progress: number;
   stage?: JobStage;
@@ -84,12 +90,24 @@ export interface ImagePipelineV2 {
 export interface OrderedImageOperations {
   backgroundRemoval: BackgroundRemovalStage | null;
   size: SizeStage | null;
+  composite: CompositeStage | null;
 }
 
 export interface BackgroundRemovalStage {
   engineId: string;
   strength: number;
+  /** Missing only on historical snapshots; those use the legacy all-matching behavior. */
+  graphicsBackgroundPolicy?: GraphicsBackgroundPolicy;
+  /** Missing historical snapshots retain the source-RGB distance matte. */
+  graphicsMatteMode?: GraphicsMatteMode;
 }
+
+export type GraphicsBackgroundPolicy = "allMatching" | "edgeConnected";
+export type GraphicsMatteMode =
+  | "legacyDistance"
+  | "backgroundUnmixV1"
+  | "backgroundUnmixV2"
+  | "backgroundUnmixV3";
 
 export type SizeStage =
   | {
@@ -111,6 +129,23 @@ export interface ResizeOptions {
 }
 
 export type ResizeAspectPolicy = "fit" | "fill" | "stretch";
+
+/** An explicit saved opaque backdrop applied after removal/resize. */
+export type CompositeStage =
+  | {
+      kind: "solid";
+      options: { color: RgbColor };
+    }
+  | {
+      kind: "blurredSource";
+      options: { radius: number };
+    }
+  | {
+      kind: "image";
+      options: { path: string; fit: CompositeImageFit };
+    };
+
+export type CompositeImageFit = "cover" | "stretch";
 
 export interface TransparentPngEncodeStage {
   format: "transparentPng";
@@ -162,11 +197,16 @@ export interface RgbColor {
 
 export type CollisionPolicy = "rename" | "skip" | "replaceExistingOutput";
 
+export type BatchPerformanceMode = "standard" | "performance";
+
 /** Local processing defaults only. It intentionally contains no file paths. */
 export interface DesktopPreferences {
-  version: 1;
+  version: 2;
+  historyEnabled: boolean;
+  batchPerformanceMode: BatchPerformanceMode;
   engineId: string;
   strength: number;
+  graphicsBackgroundPolicy: GraphicsBackgroundPolicy;
   prefix: string;
   suffix: string;
   numberingEnabled: boolean;
@@ -181,6 +221,37 @@ export interface DesktopPreferences {
   pngCompression: PngCompression;
   jpegQuality: number;
   jpegBackground: string;
+}
+
+/** Explicitly saved, path-free user workflow bundle. */
+export interface UserPreset {
+  version: 1;
+  id: string;
+  name: string;
+  settings: UserPresetSettings;
+}
+
+export interface UserPresetSettings {
+  engineId: string;
+  strength: number;
+  graphicsBackgroundPolicy: GraphicsBackgroundPolicy;
+  prefix: string;
+  suffix: string;
+  numberingEnabled: boolean;
+  sequenceStart: string;
+  sequencePadding: string;
+  collisionPolicy: CollisionPolicy;
+  resizeEnabled: boolean;
+  resizeWidth: string;
+  resizeHeight: string;
+  resizeAspect: ResizeAspectPolicy;
+  outputFormat: EncodeStageV2["format"];
+  pngCompression: PngCompression;
+  jpegQuality: number;
+  jpegBackground: string;
+  savedBackgroundMode: "none" | "solid" | "blurredSource";
+  savedBackgroundColor: string;
+  blurRadius: number;
 }
 
 export interface PersistenceStage {
@@ -233,14 +304,126 @@ export interface DownloadProgress {
   percent: number;
 }
 
+export interface AppVersionInfo {
+  version: string;
+  channel: string;
+  updatePolicy: string;
+  manifestUrl: string;
+}
+
+export type UpdateCheckStatus =
+  "upToDate" | "upgradeAvailable" | "downgradeOffered" | "error";
+
+export interface UpdateCheckResult {
+  status: UpdateCheckStatus;
+  installedVersion: string;
+  offeredVersion?: string | null;
+  channel?: string | null;
+  releaseNotes?: string | null;
+  rollbackGuidance?: string | null;
+  artifactUrl?: string | null;
+  artifactSha256?: string | null;
+  artifactSizeBytes?: number | null;
+  manifestUrl: string;
+  error?: string | null;
+}
+
 export interface BatchSummary {
+  completed: number;
+  skipped: number;
+  failed: number;
+  cancelled: number;
+  paused: boolean;
+  completedInputBytes: number;
+  completedOutputBytes: number;
+  outputsByFormat: Record<string, number>;
+  historyRecordedId?: string | null;
+  historyWarning?: string | null;
+}
+
+export interface ByteDelta {
+  kind: "smaller" | "larger" | "unchanged";
+  bytes: number;
+}
+
+export interface WorkflowHistoryOutput {
+  path: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  format: string;
+}
+
+export interface WorkflowHistoryFileResult {
+  requestId: string;
+  inputPath: string;
+  inputName: string;
+  inputSizeBytes?: number | null;
+  state: Extract<JobState, "completed" | "skipped" | "failed" | "cancelled">;
+  output?: WorkflowHistoryOutput | null;
+  outputSizeDelta?: ByteDelta | null;
+  elapsedMs?: number | null;
+  error?: string | null;
+}
+
+export interface WorkflowHistoryRun {
+  id: string;
+  startedAtUnixMs: number;
+  finishedAtUnixMs: number;
+  engine: WorkflowHistoryEngineSnapshot;
+  pipeline: ImagePipeline;
+  results: WorkflowHistoryFileResult[];
   completed: number;
   skipped: number;
   failed: number;
   cancelled: number;
   completedInputBytes: number;
   completedOutputBytes: number;
-  outputsByFormat: Record<string, number>;
+  generatedStorageBytes: number;
+  outputSizeDelta: ByteDelta;
+}
+
+export interface WorkflowHistoryEngineSnapshot {
+  kind: "conversionOnly" | "graphicsMethod" | "aiModel";
+  id?: string | null;
+  displayName: string;
+  modelVersion?: string | null;
+  modelSha256?: string | null;
+  modelSizeBytes?: number | null;
+}
+
+export interface WorkflowHistorySnapshot {
+  version: 1;
+  retentionDays: number;
+  maximumRuns: number;
+  maximumResults: number;
+  documentBytes: number;
+  runs: WorkflowHistoryRun[];
+}
+
+export type HistoryRerunBlockerKind =
+  | "missingInput"
+  | "unsupportedInput"
+  | "missingModel"
+  | "corruptModel"
+  | "changedModel"
+  | "unavailableEngine"
+  | "missingBackground"
+  | "missingOutputDirectory"
+  | "unsupportedSettings";
+
+export interface HistoryRerunBlocker {
+  kind: HistoryRerunBlockerKind;
+  path?: string | null;
+  message: string;
+}
+
+export interface HistoryRerunPreparation {
+  runId: string;
+  ready: boolean;
+  pipeline: ImagePipeline;
+  candidates: ImageCandidate[];
+  blockers: HistoryRerunBlocker[];
 }
 
 export interface OutputNamePreview {
@@ -256,4 +439,52 @@ export interface OutputSizeEstimate {
   width: number;
   height: number;
   format: string;
+}
+
+export type WatchStartupScan = "none" | "existingOnly";
+
+export interface WatchFolderRoot {
+  id: string;
+  path: string;
+  enabled: boolean;
+  recursive: boolean;
+  startupScan: WatchStartupScan;
+}
+
+export interface QuarantinedWatchPath {
+  path: string;
+  reason: string;
+  failureCount: number;
+}
+
+export interface WatchFoldersDocument {
+  version: 1;
+  paused: boolean;
+  autoProcess: boolean;
+  stabilityMs: number;
+  roots: WatchFolderRoot[];
+  quarantined: QuarantinedWatchPath[];
+}
+
+export interface WatchCandidateReady {
+  rootId: string;
+  path: string;
+  name: string;
+  sizeBytes: number;
+}
+
+export interface WatchFolderStatus {
+  paused: boolean;
+  autoProcess: boolean;
+  activeRoots: number;
+  quarantinedCount: number;
+  lastError?: string | null;
+}
+
+export interface ContextActionStatus {
+  platform: string;
+  installed: boolean;
+  reversible: boolean;
+  executablePath: string;
+  detail?: string | null;
 }

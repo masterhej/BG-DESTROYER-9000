@@ -56,6 +56,8 @@ export function stageLabel(stage: string): string {
       return "Building alpha";
     case "resizing":
       return "Resizing";
+    case "compositing":
+      return "Building background";
     case "encoding":
       return "Encoding output";
     case "persisting":

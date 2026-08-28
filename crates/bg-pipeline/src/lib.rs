@@ -2,8 +2,8 @@
 //!
 //! The desktop adapter prepares an optional removal engine and serializes calls
 //! through its full-image gate. This crate owns the actual decode/remove/resize/
-//! encode/persist sequence so future entry points cannot grow a second image
-//! implementation.
+//! composite/encode/persist sequence so future entry points cannot grow a
+//! second image implementation.
 
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
@@ -15,12 +15,14 @@ use std::{
 };
 
 use bg_core::{
-    EncodeStage, ImagePipeline, JobStage, JobState, OutputLocation, OutputNaming, ProcessRequest,
-    ResizeAspectPolicy, ResizeStage, SizeStage,
+    BackgroundRemovalStage, CompositeImageFit, CompositeStage, EncodeStage,
+    GraphicsBackgroundPolicy, GraphicsMatteMode, ImagePipeline, JobStage, JobState, OutputLocation,
+    OutputNaming, ProcessRequest, ResizeAspectPolicy, ResizeStage, RgbColor, SizeStage,
 };
 use bg_inference::{
-    AlphaPlane, BackgroundPrediction, GraphicsBackgroundRemover, InferenceCancellation,
-    InferenceError, InferenceStage, OnnxBackgroundRemover, decode_image,
+    AlphaPlane, BackgroundPrediction, GraphicsBackgroundRemover, GraphicsMatteRefinement,
+    GraphicsRemovalOptions, InferenceCancellation, InferenceError, InferenceStage,
+    OnnxBackgroundRemover, decode_image,
 };
 use image::{GrayImage, Rgba, Rgba32FImage, RgbaImage, imageops::FilterType};
 use serde::Serialize;
@@ -32,6 +34,9 @@ use uuid::Uuid;
 /// The estimate includes the source RGBA plane, image's floating-point
 /// separable-resize intermediates, and the final RGBA plane.
 pub const MAX_RESIZE_WORKING_BYTES: u64 = 1_500_000_000;
+/// Bounds the foreground, decoded secondary background, linear blur buffers,
+/// and opaque composite output that can coexist inside the shared image gate.
+pub const MAX_COMPOSITE_WORKING_BYTES: u64 = 1_500_000_000;
 const MAX_COLLISION_RENAME_ATTEMPTS: u32 = 10_000;
 /// Round-trip-safe WebP side limit for the pinned codec stack. The VP8L format
 /// and encoder permit 16,384, but image-webp 0.2.4's decoder wraps that exact
@@ -59,6 +64,13 @@ pub enum PipelineError {
         estimated_bytes: u64,
         limit_bytes: u64,
     },
+    #[error(
+        "background composite would require approximately {estimated_bytes} working bytes; limit is {limit_bytes}"
+    )]
+    CompositeMemoryLimit {
+        estimated_bytes: u64,
+        limit_bytes: u64,
+    },
     #[error("{format} supports at most {maximum} pixels per side; output is {width}×{height}")]
     FormatDimensionLimit {
         format: &'static str,
@@ -72,6 +84,8 @@ pub enum PipelineError {
         #[source]
         source: std::io::Error,
     },
+    #[error("custom background image is not a regular file: {0}")]
+    CompositeImageNotFile(PathBuf),
     #[error("batch contains duplicate request ID {0}")]
     DuplicateRequestId(Uuid),
     #[error("planned output {output} aliases batch input {input}; inputs are never overwritten")]
@@ -114,7 +128,8 @@ pub trait BackgroundRemovalProcessor: Sync {
     fn predict_background(
         &self,
         input_path: &Path,
-        strength: u8,
+        removal: &BackgroundRemovalStage,
+        preserve_original_source: bool,
         cancellation: Option<&InferenceCancellation>,
         on_stage: &mut dyn FnMut(InferenceStage),
     ) -> Result<BackgroundPrediction, InferenceError>;
@@ -124,14 +139,15 @@ impl BackgroundRemovalProcessor for OnnxBackgroundRemover {
     fn predict_background(
         &self,
         input_path: &Path,
-        strength: u8,
+        removal: &BackgroundRemovalStage,
+        _preserve_original_source: bool,
         cancellation: Option<&InferenceCancellation>,
         on_stage: &mut dyn FnMut(InferenceStage),
     ) -> Result<BackgroundPrediction, InferenceError> {
         OnnxBackgroundRemover::predict_background_with_progress_and_cancellation(
             self,
             input_path,
-            strength,
+            removal.strength,
             cancellation,
             on_stage,
         )
@@ -142,14 +158,32 @@ impl BackgroundRemovalProcessor for GraphicsBackgroundRemover {
     fn predict_background(
         &self,
         input_path: &Path,
-        strength: u8,
+        removal: &BackgroundRemovalStage,
+        preserve_original_source: bool,
         cancellation: Option<&InferenceCancellation>,
         on_stage: &mut dyn FnMut(InferenceStage),
     ) -> Result<BackgroundPrediction, InferenceError> {
-        GraphicsBackgroundRemover::predict_background_with_progress_and_cancellation(
+        GraphicsBackgroundRemover::predict_background_with_options(
             self,
             input_path,
-            strength,
+            removal.strength,
+            GraphicsRemovalOptions {
+                preserve_enclosed_details: removal.graphics_background_policy
+                    == GraphicsBackgroundPolicy::EdgeConnected,
+                matte_refinement: match removal.graphics_matte_mode {
+                    GraphicsMatteMode::LegacyDistance => GraphicsMatteRefinement::LegacyDistance,
+                    GraphicsMatteMode::BackgroundUnmixV1 => {
+                        GraphicsMatteRefinement::BackgroundUnmixV1
+                    }
+                    GraphicsMatteMode::BackgroundUnmixV2 => {
+                        GraphicsMatteRefinement::BackgroundUnmixV2
+                    }
+                    GraphicsMatteMode::BackgroundUnmixV3 => {
+                        GraphicsMatteRefinement::BackgroundUnmixV3
+                    }
+                },
+                preserve_original_source,
+            },
             cancellation,
             on_stage,
         )
@@ -351,10 +385,15 @@ pub fn execute_image_pipeline_to_with_cancellation(
                 prepared: prepared_id.to_owned(),
             });
         }
+        let preserve_original_source = matches!(
+            pipeline.operations.composite,
+            Some(CompositeStage::BlurredSource { .. })
+        );
         let prediction = processor
             .predict_background(
                 &request.input_path,
-                removal.strength,
+                removal,
+                preserve_original_source,
                 cancellation,
                 &mut |stage| {
                     let (state, stage) = match stage {
@@ -380,25 +419,52 @@ pub fn execute_image_pipeline_to_with_cancellation(
     };
     ensure_not_cancelled(cancellation)?;
 
-    let image = match (prediction, &pipeline.operations.size) {
+    let needs_blurred_source = matches!(
+        pipeline.operations.composite,
+        Some(CompositeStage::BlurredSource { .. })
+    );
+    let (mut image, blurred_source) = match (prediction, &pipeline.operations.size) {
         (Some(prediction), Some(SizeStage::Resize(resize))) => {
             report_stage(JobState::Processing, JobStage::Resizing);
-            let (source, alpha) = prediction.into_parts();
-            resize_removed_rgba(&source, alpha, resize)?
+            let (source, alpha, rgb_resample_alpha, original_source) =
+                prediction.into_parts_with_original();
+            let blurred_source = needs_blurred_source.then(|| {
+                original_source.map_or_else(|| opaque_source(&source), opaque_source_owned)
+            });
+            let image = resize_removed_rgba(source, alpha, rgb_resample_alpha, resize)?;
+            let blurred_source = match blurred_source {
+                Some(source) => Some(resize_rgba(&source, resize)?),
+                None => None,
+            };
+            (image, blurred_source)
         }
         (Some(prediction), None) => {
             report_stage(JobState::Processing, JobStage::Postprocessing);
-            prediction.into_rgba()
+            let (source, alpha, _rgb_resample_alpha, original_source) =
+                prediction.into_parts_with_original();
+            let blurred_source = needs_blurred_source.then(|| {
+                original_source.map_or_else(|| opaque_source(&source), opaque_source_owned)
+            });
+            let image = apply_alpha(source, alpha)?;
+            (image, blurred_source)
         }
         (None, Some(SizeStage::Resize(resize))) => {
             report_stage(JobState::Loading, JobStage::Decoding);
             let decoded = decode_image(&request.input_path)?.to_rgba8();
+            let blurred_source = needs_blurred_source.then(|| opaque_source(&decoded));
             report_stage(JobState::Processing, JobStage::Resizing);
-            resize_rgba(&decoded, resize)?
+            let image = resize_rgba(&decoded, resize)?;
+            let blurred_source = match blurred_source {
+                Some(source) => Some(resize_rgba(&source, resize)?),
+                None => None,
+            };
+            (image, blurred_source)
         }
         (None, None) => {
             report_stage(JobState::Loading, JobStage::Decoding);
-            decode_image(&request.input_path)?.to_rgba8()
+            let image = decode_image(&request.input_path)?.to_rgba8();
+            let blurred_source = needs_blurred_source.then(|| opaque_source(&image));
+            (image, blurred_source)
         }
         (_, Some(SizeStage::Upscale(_))) => {
             return Err(
@@ -406,6 +472,11 @@ pub fn execute_image_pipeline_to_with_cancellation(
             );
         }
     };
+    ensure_not_cancelled(cancellation)?;
+    if let Some(composite) = &pipeline.operations.composite {
+        report_stage(JobState::Processing, JobStage::Compositing);
+        image = apply_composite(&image, blurred_source.as_ref(), composite)?;
+    }
     ensure_not_cancelled(cancellation)?;
     validate_format_dimensions(&pipeline.encode, image.width(), image.height())?;
 
@@ -498,12 +569,24 @@ fn plan_batch_outputs_with_active(
         }
     }
 
-    let protected_inputs = Arc::<[PathBuf]>::from(
-        requests
-            .iter()
-            .map(|request| request.input_path.clone())
-            .collect::<Vec<_>>(),
-    );
+    let mut protected_paths = requests
+        .iter()
+        .map(|request| request.input_path.clone())
+        .collect::<Vec<_>>();
+    if let Some(CompositeStage::Image(stage)) = &pipeline.operations.composite {
+        let metadata = stage
+            .path
+            .metadata()
+            .map_err(|source| PipelineError::InputMetadata {
+                path: stage.path.clone(),
+                source,
+            })?;
+        if !metadata.is_file() {
+            return Err(PipelineError::CompositeImageNotFile(stage.path.clone()));
+        }
+        protected_paths.push(stage.path.clone());
+    }
+    let protected_inputs = Arc::<[PathBuf]>::from(protected_paths);
     let mut protected_identities = HashSet::with_capacity(protected_inputs.len());
     for input in protected_inputs.iter() {
         protected_identities.insert(collision_identity(input).map_err(|source| {
@@ -1103,12 +1186,17 @@ fn resize_rgba(image: &RgbaImage, resize: &ResizeStage) -> Result<RgbaImage, Pip
 }
 
 fn resize_removed_rgba(
-    source: &RgbaImage,
+    mut source: RgbaImage,
     removed_alpha: AlphaPlane,
+    rgb_resample_alpha: Option<AlphaPlane>,
     resize: &ResizeStage,
 ) -> Result<RgbaImage, PipelineError> {
-    validate_removed_resize_memory(source.width(), source.height(), resize)?;
-    let mut resized_source = resize_rgba(source, resize)?;
+    validate_removed_resize_memory(
+        source.width(),
+        source.height(),
+        resize,
+        rgb_resample_alpha.is_some(),
+    )?;
     let source_alpha = GrayImage::from_raw(
         source.width(),
         source.height(),
@@ -1117,6 +1205,20 @@ fn resize_removed_rgba(
     .ok_or_else(|| {
         InferenceError::InvalidOutput("could not construct source alpha plane".to_owned())
     })?;
+    if let Some(rgb_resample_alpha) = rgb_resample_alpha {
+        if source.dimensions() != rgb_resample_alpha.dimensions()
+            || source.pixels().len() != rgb_resample_alpha.values().len()
+        {
+            return Err(InferenceError::InvalidOutput(
+                "graphics RGB-resampling alpha dimensions do not match its source".to_owned(),
+            )
+            .into());
+        }
+        for (pixel, alpha) in source.pixels_mut().zip(rgb_resample_alpha.into_values()) {
+            pixel.0[3] = alpha;
+        }
+    }
+    let mut resized_source = resize_rgba(&source, resize)?;
     let removed_alpha =
         GrayImage::from_raw(source.width(), source.height(), removed_alpha.into_values())
             .ok_or_else(|| {
@@ -1132,6 +1234,193 @@ fn resize_removed_rgba(
         pixel.0[3] = removed.0[0].min(source.0[0]).min(pixel.0[3]);
     }
     Ok(resized_source)
+}
+
+fn apply_alpha(
+    mut source: RgbaImage,
+    removed_alpha: AlphaPlane,
+) -> Result<RgbaImage, PipelineError> {
+    if source.dimensions() != removed_alpha.dimensions()
+        || source.pixels().len() != removed_alpha.values().len()
+    {
+        return Err(InferenceError::InvalidOutput(
+            "background-removal alpha dimensions do not match its source".to_owned(),
+        )
+        .into());
+    }
+    for (pixel, alpha) in source.pixels_mut().zip(removed_alpha.into_values()) {
+        pixel.0[3] = alpha;
+    }
+    Ok(source)
+}
+
+fn opaque_source(source: &RgbaImage) -> RgbaImage {
+    RgbaImage::from_fn(source.width(), source.height(), |x, y| {
+        let mut pixel = *source.get_pixel(x, y);
+        pixel.0[3] = 255;
+        pixel
+    })
+}
+
+fn opaque_source_owned(mut source: RgbaImage) -> RgbaImage {
+    for pixel in source.pixels_mut() {
+        pixel.0[3] = 255;
+    }
+    source
+}
+
+fn apply_composite(
+    foreground: &RgbaImage,
+    blurred_source: Option<&RgbaImage>,
+    composite: &CompositeStage,
+) -> Result<RgbaImage, PipelineError> {
+    match composite {
+        CompositeStage::Solid { color } => {
+            validate_composite_memory(foreground.width(), foreground.height(), 20)?;
+            Ok(composite_over(foreground, None, *color))
+        }
+        CompositeStage::BlurredSource { radius } => {
+            let source = blurred_source.ok_or_else(|| {
+                PipelineError::Inference(InferenceError::InvalidOutput(
+                    "blurred-source composite was not given the oriented source image".to_owned(),
+                ))
+            })?;
+            if source.dimensions() != foreground.dimensions() {
+                return Err(InferenceError::InvalidOutput(
+                    "blurred-source dimensions do not match the foreground".to_owned(),
+                )
+                .into());
+            }
+            validate_composite_memory(foreground.width(), foreground.height(), 72)?;
+            let blurred = blur_opaque_linear(source, *radius);
+            Ok(composite_over_image(foreground, &blurred))
+        }
+        CompositeStage::Image(stage) => {
+            let source = decode_image(&stage.path)?.to_rgba8();
+            let source_pixels = u64::from(source.width()) * u64::from(source.height());
+            let target_pixels = u64::from(foreground.width()) * u64::from(foreground.height());
+            let estimated_bytes = source_pixels
+                .saturating_mul(8)
+                .saturating_add(target_pixels.saturating_mul(40));
+            if estimated_bytes > MAX_COMPOSITE_WORKING_BYTES {
+                return Err(PipelineError::CompositeMemoryLimit {
+                    estimated_bytes,
+                    limit_bytes: MAX_COMPOSITE_WORKING_BYTES,
+                });
+            }
+            let backdrop = resize_composite_image(
+                &source,
+                foreground.width(),
+                foreground.height(),
+                stage.fit,
+            )?;
+            Ok(composite_over_image(foreground, &backdrop))
+        }
+    }
+}
+
+fn validate_composite_memory(
+    width: u32,
+    height: u32,
+    bytes_per_pixel: u64,
+) -> Result<(), PipelineError> {
+    let estimated_bytes = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(bytes_per_pixel);
+    if estimated_bytes > MAX_COMPOSITE_WORKING_BYTES {
+        Err(PipelineError::CompositeMemoryLimit {
+            estimated_bytes,
+            limit_bytes: MAX_COMPOSITE_WORKING_BYTES,
+        })
+    } else {
+        Ok(())
+    }
+}
+
+fn resize_composite_image(
+    image: &RgbaImage,
+    width: u32,
+    height: u32,
+    fit: CompositeImageFit,
+) -> Result<RgbaImage, PipelineError> {
+    let resize = ResizeStage {
+        width,
+        height,
+        aspect_policy: match fit {
+            CompositeImageFit::Cover => ResizeAspectPolicy::Fill,
+            CompositeImageFit::Stretch => ResizeAspectPolicy::Stretch,
+        },
+    };
+    resize_rgba(image, &resize)
+}
+
+/// Blurs an already-opaque source in scene-linear RGB. It intentionally drops
+/// the source alpha before blur so semi-transparent source pixels cannot create
+/// dark halos in the saved opaque backdrop.
+fn blur_opaque_linear(image: &RgbaImage, radius: u8) -> RgbaImage {
+    let linear = Rgba32FImage::from_fn(image.width(), image.height(), |x, y| {
+        let pixel = image.get_pixel(x, y).0;
+        Rgba([
+            srgb_to_linear(pixel[0]),
+            srgb_to_linear(pixel[1]),
+            srgb_to_linear(pixel[2]),
+            1.0,
+        ])
+    });
+    let blurred = image::imageops::blur(&linear, f32::from(radius));
+    RgbaImage::from_fn(blurred.width(), blurred.height(), |x, y| {
+        let pixel = blurred.get_pixel(x, y).0;
+        Rgba([
+            linear_to_srgb(pixel[0]),
+            linear_to_srgb(pixel[1]),
+            linear_to_srgb(pixel[2]),
+            255,
+        ])
+    })
+}
+
+fn composite_over(
+    foreground: &RgbaImage,
+    background: Option<&RgbaImage>,
+    solid: RgbColor,
+) -> RgbaImage {
+    RgbaImage::from_fn(foreground.width(), foreground.height(), |x, y| {
+        let foreground = foreground.get_pixel(x, y).0;
+        let alpha = f32::from(foreground[3]) / 255.0;
+        let backdrop = background.map_or([solid.red, solid.green, solid.blue, 255], |image| {
+            image.get_pixel(x, y).0
+        });
+        let backdrop_alpha = f32::from(backdrop[3]) / 255.0;
+        let backdrop_factor = backdrop_alpha * (1.0 - alpha);
+        Rgba([
+            linear_to_srgb(
+                srgb_to_linear(foreground[0]) * alpha
+                    + srgb_to_linear(backdrop[0]) * backdrop_factor,
+            ),
+            linear_to_srgb(
+                srgb_to_linear(foreground[1]) * alpha
+                    + srgb_to_linear(backdrop[1]) * backdrop_factor,
+            ),
+            linear_to_srgb(
+                srgb_to_linear(foreground[2]) * alpha
+                    + srgb_to_linear(backdrop[2]) * backdrop_factor,
+            ),
+            255,
+        ])
+    })
+}
+
+fn composite_over_image(foreground: &RgbaImage, background: &RgbaImage) -> RgbaImage {
+    debug_assert_eq!(foreground.dimensions(), background.dimensions());
+    composite_over(
+        foreground,
+        Some(background),
+        RgbColor {
+            red: 0,
+            green: 0,
+            blue: 0,
+        },
+    )
 }
 
 fn resize_alpha(image: &GrayImage, resize: &ResizeStage) -> Result<GrayImage, PipelineError> {
@@ -1208,6 +1497,7 @@ fn validate_removed_resize_memory(
     source_width: u32,
     source_height: u32,
     resize: &ResizeStage,
+    has_rgb_resample_alpha: bool,
 ) -> Result<(), PipelineError> {
     let (intermediate_width, intermediate_height) =
         intermediate_resize_dimensions(source_width, source_height, resize);
@@ -1227,7 +1517,12 @@ fn validate_removed_resize_memory(
         final_width,
         final_height,
     )
-    .saturating_add(source_pixels);
+    .saturating_add(source_pixels)
+    .saturating_add(if has_rgb_resample_alpha {
+        source_pixels
+    } else {
+        0
+    });
     let alpha_phase = estimated_alpha_resize_working_bytes(
         source_width,
         source_height,
@@ -1328,8 +1623,8 @@ fn ceiling_ratio(value: u32, multiplier: u32, divisor: u32) -> u32 {
 mod tests {
     use super::*;
     use bg_core::{
-        EncodeStage, JobStage, JobState, MetadataPolicy, OutputLocation, OutputNaming,
-        PngCompression,
+        CompositeImageStage, CompositeStage, EncodeStage, JobStage, JobState, MetadataPolicy,
+        OutputLocation, OutputNaming, PngCompression,
     };
     use image::{GenericImageView, Rgba};
     use tempfile::tempdir;
@@ -1349,6 +1644,91 @@ mod tests {
             suffix: "_converted".to_owned(),
         };
         pipeline
+    }
+
+    #[test]
+    fn composite_uses_linear_light_and_makes_alpha_explicitly_opaque() {
+        let foreground = RgbaImage::from_pixel(1, 1, Rgba([255, 0, 0, 128]));
+        let result = apply_composite(
+            &foreground,
+            None,
+            &CompositeStage::Solid {
+                color: RgbColor {
+                    red: 0,
+                    green: 0,
+                    blue: 255,
+                },
+            },
+        )
+        .expect("solid composite");
+        let pixel = result.get_pixel(0, 0).0;
+        assert_eq!(pixel[3], 255);
+        assert!((187..=188).contains(&pixel[0]), "red={}", pixel[0]);
+        assert_eq!(pixel[1], 0);
+        assert!((187..=188).contains(&pixel[2]), "blue={}", pixel[2]);
+    }
+
+    #[test]
+    fn blurred_source_is_linear_opaque_and_uses_the_oriented_source() {
+        let foreground = RgbaImage::from_pixel(3, 2, Rgba([255, 255, 255, 0]));
+        let source = RgbaImage::from_pixel(3, 2, Rgba([12, 34, 56, 255]));
+        let result = apply_composite(
+            &foreground,
+            Some(&source),
+            &CompositeStage::BlurredSource { radius: 8 },
+        )
+        .expect("blurred source composite");
+        for pixel in result.pixels() {
+            assert_eq!(pixel.0, [12, 34, 56, 255]);
+        }
+    }
+
+    #[test]
+    fn custom_background_is_oriented_scaled_and_protected_from_output_overwrite() {
+        let directory = tempdir().expect("temp directory");
+        let input = directory.path().join("subject.png");
+        let background = directory.path().join("subject_no_bg.png");
+        RgbaImage::from_pixel(2, 1, Rgba([255, 0, 0, 0]))
+            .save(&input)
+            .expect("subject input");
+        let backdrop = RgbaImage::from_pixel(1, 2, Rgba([0, 255, 0, 255]));
+        backdrop.save(&background).expect("background input");
+        let request = ProcessRequest {
+            id: Uuid::new_v4(),
+            input_path: input,
+        };
+        let mut pipeline = conversion_pipeline(directory.path());
+        pipeline.operations.composite = Some(CompositeStage::Image(CompositeImageStage {
+            path: background.clone(),
+            fit: CompositeImageFit::Cover,
+        }));
+        pipeline.persistence.naming = OutputNaming::SourceStemTemplate {
+            prefix: "".to_owned(),
+            suffix: "".to_owned(),
+            sequence: Some(bg_core::OutputSequence {
+                start: 1,
+                padding: 1,
+            }),
+        };
+        pipeline.persistence.collision = bg_core::CollisionPolicy::ReplaceExistingOutput;
+        let planned =
+            plan_batch_outputs(std::slice::from_ref(&request), &pipeline).expect("plan output");
+        let output = execute_image_pipeline_to(&request, &pipeline, &planned[0], None, |_| {})
+            .expect("custom background output");
+        let saved = image::open(output.path).expect("saved output").to_rgba8();
+        assert_eq!(saved.dimensions(), (2, 1));
+        assert_eq!(saved.get_pixel(0, 0).0, [0, 255, 0, 255]);
+        assert_eq!(saved.get_pixel(1, 0).0, [0, 255, 0, 255]);
+
+        pipeline.persistence.naming = OutputNaming::SourceStemWithSuffix {
+            suffix: "_no_bg".to_owned(),
+        };
+        let error = plan_batch_outputs(std::slice::from_ref(&request), &pipeline)
+            .expect_err("the custom input must be protected from replacement");
+        assert!(matches!(
+            error,
+            PipelineError::OutputAliasesBatchInput { .. }
+        ));
     }
 
     fn request(id: u128, input_path: PathBuf) -> ProcessRequest {
@@ -1807,7 +2187,7 @@ mod tests {
         assert!(rgba_only <= MAX_RESIZE_WORKING_BYTES);
         assert!(alpha_only <= MAX_RESIZE_WORKING_BYTES);
 
-        let error = validate_removed_resize_memory(side, side, &resize)
+        let error = validate_removed_resize_memory(side, side, &resize, true)
             .expect_err("the aggregate live buffers must exceed the budget");
         assert!(matches!(
             error,
@@ -1833,17 +2213,16 @@ mod tests {
             id: Uuid::nil(),
             input_path: input,
         };
-        let resize = SizeStage::Resize(ResizeStage {
+        let resize_options = ResizeStage {
             width: 96,
             height: 72,
             aspect_policy: ResizeAspectPolicy::Stretch,
+        };
+        let source_alpha = GrayImage::from_fn(source.width(), source.height(), |x, y| {
+            image::Luma([source.get_pixel(x, y)[3]])
         });
-
-        let mut source_pipeline = conversion_pipeline(&directory.path().join("source-out"));
-        source_pipeline.operations.size = Some(resize.clone());
-        let source_output =
-            execute_image_pipeline(&request, &source_pipeline, None, |_| {}).unwrap();
-        let resized_source = image::open(source_output.path).unwrap().to_rgba8();
+        let resized_source_alpha = resize_alpha(&source_alpha, &resize_options).unwrap();
+        let resize = SizeStage::Resize(resize_options);
 
         let remover = GraphicsBackgroundRemover;
         let mut results = Vec::new();
@@ -1852,6 +2231,8 @@ mod tests {
             pipeline.operations.background_removal = Some(bg_core::BackgroundRemovalStage {
                 engine_id: bg_core::GRAPHICS_ENGINE_ID.to_owned(),
                 strength,
+                graphics_background_policy: bg_core::GraphicsBackgroundPolicy::EdgeConnected,
+                graphics_matte_mode: bg_core::GraphicsMatteMode::BackgroundUnmixV3,
             });
             pipeline.operations.size = Some(resize.clone());
             let output = execute_image_pipeline(
@@ -1870,10 +2251,77 @@ mod tests {
             }
         }
         for result in &results {
-            for (pixel, source) in result.pixels().zip(resized_source.pixels()) {
-                assert!(pixel.0[3] <= source.0[3]);
+            for (pixel, source_alpha) in result.pixels().zip(resized_source_alpha.pixels()) {
+                assert!(pixel.0[3] <= source_alpha.0[0]);
+                if pixel.0[3] > 0 && pixel.0[3] < source_alpha.0[0] {
+                    assert!(
+                        pixel.0[..3].iter().all(|channel| *channel <= 80),
+                        "resized clean edge retained pale RGB: {pixel:?}"
+                    );
+                }
             }
         }
+    }
+
+    #[test]
+    fn clean_graphics_blur_uses_the_untouched_source_even_after_resize() {
+        let directory = tempdir().unwrap();
+        let input = directory.path().join("antialiased.png");
+        let mut source = RgbaImage::from_pixel(32, 24, Rgba([255, 255, 255, 255]));
+        for y in 5..19 {
+            for x in 8..24 {
+                source.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+            }
+            source.put_pixel(7, y, Rgba([128, 128, 128, 255]));
+            source.put_pixel(24, y, Rgba([128, 128, 128, 255]));
+        }
+        source.save(&input).unwrap();
+        let request = ProcessRequest {
+            id: Uuid::nil(),
+            input_path: input,
+        };
+        let resize = ResizeStage {
+            width: 64,
+            height: 48,
+            aspect_policy: ResizeAspectPolicy::Stretch,
+        };
+        let removal = bg_core::BackgroundRemovalStage {
+            engine_id: bg_core::GRAPHICS_ENGINE_ID.to_owned(),
+            strength: 50,
+            graphics_background_policy: bg_core::GraphicsBackgroundPolicy::EdgeConnected,
+            graphics_matte_mode: bg_core::GraphicsMatteMode::BackgroundUnmixV3,
+        };
+        let remover = GraphicsBackgroundRemover;
+
+        let mut foreground_pipeline = conversion_pipeline(&directory.path().join("foreground"));
+        foreground_pipeline.operations.background_removal = Some(removal.clone());
+        foreground_pipeline.operations.size = Some(SizeStage::Resize(resize.clone()));
+        let foreground_output = execute_image_pipeline(
+            &request,
+            &foreground_pipeline,
+            Some((bg_core::GRAPHICS_ENGINE_ID, &remover)),
+            |_| {},
+        )
+        .unwrap();
+        let foreground = image::open(foreground_output.path).unwrap().to_rgba8();
+
+        let blur_stage = CompositeStage::BlurredSource { radius: 4 };
+        let mut composite_pipeline = conversion_pipeline(&directory.path().join("composite"));
+        composite_pipeline.operations.background_removal = Some(removal);
+        composite_pipeline.operations.size = Some(SizeStage::Resize(resize.clone()));
+        composite_pipeline.operations.composite = Some(blur_stage.clone());
+        let composite_output = execute_image_pipeline(
+            &request,
+            &composite_pipeline,
+            Some((bg_core::GRAPHICS_ENGINE_ID, &remover)),
+            |_| {},
+        )
+        .unwrap();
+        let actual = image::open(composite_output.path).unwrap().to_rgba8();
+
+        let original_resized = resize_rgba(&opaque_source(&source), &resize).unwrap();
+        let expected = apply_composite(&foreground, Some(&original_resized), &blur_stage).unwrap();
+        assert_eq!(actual, expected);
     }
 
     #[test]

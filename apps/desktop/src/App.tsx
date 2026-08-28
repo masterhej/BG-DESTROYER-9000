@@ -9,7 +9,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   AlertCircle,
@@ -21,6 +21,8 @@ import {
   Download,
   ExternalLink,
   FileImage,
+  FileDown,
+  History as HistoryIcon,
   FolderOpen,
   ImagePlus,
   LoaderCircle,
@@ -42,19 +44,31 @@ import {
   stateLabel,
 } from "./format";
 import { canInspectResult } from "./inspector";
+import ResultInspector from "./ResultInspector";
 import {
   buildEncodeStage,
   describeSavedOutput,
+  hexToRgb,
   outputFormatLabel,
   type OutputFormat,
 } from "./conversion";
 import { buildImagePipeline } from "./pipeline";
-import { ResultInspector } from "./ResultInspector";
+import {
+  isBatchSchedulerActive,
+  reduceBatchScheduler,
+  type BatchSchedulerPhase,
+} from "./queueScheduler";
 import type {
+  AppVersionInfo,
+  BatchPerformanceMode,
   BatchSummary,
   CollisionPolicy,
+  CompositeImageFit,
+  CompositeStage,
   DesktopPreferences,
   DownloadProgress,
+  GraphicsBackgroundPolicy,
+  HistoryRerunPreparation,
   ImageCandidate,
   ImagePipeline,
   JobProgress,
@@ -65,6 +79,15 @@ import type {
   ResizeAspectPolicy,
   RemovalEngineCatalog,
   RemovalEngineStatus,
+  UpdateCheckResult,
+  UserPreset,
+  UserPresetSettings,
+  WorkflowHistorySnapshot,
+  WorkflowHistoryRun,
+  WatchCandidateReady,
+  WatchFolderStatus,
+  WatchFoldersDocument,
+  ContextActionStatus,
 } from "./types";
 
 interface InspectorLoadState {
@@ -75,7 +98,14 @@ interface InspectorLoadState {
   error: string | null;
 }
 
-type WorkspacePanel = "background" | "output";
+type WorkspacePanel = "output" | "history";
+type SavedBackgroundMode = "none" | "solid" | "blurredSource" | "image";
+
+const EXACT_DIMENSION_TEMPLATES = [
+  { label: "SQUARE 1080", width: "1080", height: "1080" },
+  { label: "LANDSCAPE 1920×1080", width: "1920", height: "1080" },
+  { label: "PORTRAIT 1080×1350", width: "1080", height: "1350" },
+] as const;
 
 const IMAGE_FILTER = {
   name: "Images",
@@ -124,12 +154,32 @@ function isTerminalJobState(state: JobProgress["state"]): boolean {
   return ["completed", "skipped", "failed", "cancelled"].includes(state);
 }
 
+function historyTime(unixMs: number): string {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(unixMs));
+}
+
+function historyDeltaLabel(run: WorkflowHistoryRun): string {
+  switch (run.outputSizeDelta.kind) {
+    case "smaller":
+      return `${formatBytes(run.outputSizeDelta.bytes)} smaller than sources`;
+    case "larger":
+      return `${formatBytes(run.outputSizeDelta.bytes)} larger than sources`;
+    case "unchanged":
+      return "Same size as sources";
+  }
+}
+
 function App() {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [engineCatalog, setEngineCatalog] =
     useState<RemovalEngineCatalog | null>(null);
   const [engineId, setEngineId] = useState("");
   const [strength, setStrength] = useState(50);
+  const [graphicsBackgroundPolicy, setGraphicsBackgroundPolicy] =
+    useState<GraphicsBackgroundPolicy>("edgeConnected");
   const [download, setDownload] = useState<DownloadProgress | null>(null);
   const [outputDirectory, setOutputDirectory] = useState<string | null>(null);
   const [prefix, setPrefix] = useState("");
@@ -148,13 +198,53 @@ function App() {
     useState<PngCompression>("balanced");
   const [jpegQuality, setJpegQuality] = useState(90);
   const [jpegBackground, setJpegBackground] = useState("#ffffff");
+  const [savedBackgroundMode, setSavedBackgroundMode] =
+    useState<SavedBackgroundMode>("none");
+  const [savedBackgroundColor, setSavedBackgroundColor] = useState("#ffffff");
+  const [blurRadius, setBlurRadius] = useState(18);
+  const [backgroundImagePath, setBackgroundImagePath] = useState<string | null>(
+    null,
+  );
+  const [backgroundImageFit, setBackgroundImageFit] =
+    useState<CompositeImageFit>("cover");
+  const [userPresets, setUserPresets] = useState<UserPreset[]>([]);
+  const [presetName, setPresetName] = useState("");
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const [historyEnabled, setHistoryEnabled] = useState(false);
+  const [batchPerformanceMode, setBatchPerformanceMode] =
+    useState<BatchPerformanceMode>("standard");
+  const [historySnapshot, setHistorySnapshot] =
+    useState<WorkflowHistorySnapshot | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyClearArmed, setHistoryClearArmed] = useState(false);
+  const [historyDeleteArmedId, setHistoryDeleteArmedId] = useState<
+    string | null
+  >(null);
+  const [watchDocument, setWatchDocument] =
+    useState<WatchFoldersDocument | null>(null);
+  const [watchStatus, setWatchStatus] = useState<WatchFolderStatus | null>(
+    null,
+  );
+  const [contextActionStatus, setContextActionStatus] =
+    useState<ContextActionStatus | null>(null);
+  const watchSourcedPaths = useRef(new Set<string>());
+  const watchAutoProcessRef = useRef(false);
+  const watchPausedRef = useRef(true);
+  const startBatchRef = useRef<
+    (targets?: QueueItem[], pipelineOverride?: ImagePipeline) => Promise<void>
+  >(() => Promise.resolve());
   const [namePreviews, setNamePreviews] = useState<OutputNamePreview[]>([]);
   const [sizeEstimate, setSizeEstimate] = useState<OutputSizeEstimate | null>(
     null,
   );
+  const [appVersion, setAppVersion] = useState<AppVersionInfo | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(
+    null,
+  );
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [batchPhase, setBatchPhase] = useState<BatchSchedulerPhase>("idle");
   const [batchResult, setBatchResult] = useState<BatchSummary | null>(null);
-  const [running, setRunning] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [estimating, setEstimating] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -170,20 +260,26 @@ function App() {
   const sizeEstimateRequest = useRef(0);
   const thumbnailQueue = useRef<QueueItem[]>([]);
   const thumbnailWorkerActive = useRef(false);
+  const batchLaunchActive = useRef(false);
   const queueItemRefs = useRef(new Map<string, HTMLElement>());
   const queueItemsById = useRef(new Map<string, QueueItem>());
   const [selectedQueueId, setSelectedQueueId] = useState<string | null>(null);
-  const busy = running || installing || estimating;
+  const batchActive = isBatchSchedulerActive(batchPhase);
+  const busy = batchActive || installing || estimating;
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const outputPanelOpen = activeWorkspacePanel === "output";
-  const controlsOpen = activeWorkspacePanel === "background";
+  const historyPanelOpen = activeWorkspacePanel === "history";
+  const workspacePanelOpen = outputPanelOpen || historyPanelOpen;
 
   const preferences = useMemo<DesktopPreferences>(
     () => ({
-      version: 1,
+      version: 2,
+      historyEnabled,
+      batchPerformanceMode,
       engineId,
       strength,
+      graphicsBackgroundPolicy,
       prefix,
       suffix,
       numberingEnabled,
@@ -200,8 +296,11 @@ function App() {
       jpegBackground,
     }),
     [
+      batchPerformanceMode,
       collisionPolicy,
       engineId,
+      graphicsBackgroundPolicy,
+      historyEnabled,
       jpegBackground,
       jpegQuality,
       numberingEnabled,
@@ -232,11 +331,20 @@ function App() {
   }, [items]);
 
   useEffect(() => {
+    void invoke<AppVersionInfo>("app_version")
+      .then((version) => setAppVersion(version))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     void invoke<DesktopPreferences | null>("load_preferences")
       .then((saved) => {
         if (!saved) return;
         setEngineId(saved.engineId);
+        setHistoryEnabled(saved.historyEnabled);
+        setBatchPerformanceMode(saved.batchPerformanceMode ?? "standard");
         setStrength(saved.strength);
+        setGraphicsBackgroundPolicy(saved.graphicsBackgroundPolicy);
         setPrefix(saved.prefix);
         setSuffix(saved.suffix);
         setNumberingEnabled(saved.numberingEnabled);
@@ -257,6 +365,30 @@ function App() {
   }, []);
 
   useEffect(() => {
+    void invoke<UserPreset[]>("load_user_presets")
+      .then((presets) => setUserPresets(Array.isArray(presets) ? presets : []))
+      .catch((error) => setNotice(messageFrom(error)));
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const snapshot = await invoke<WorkflowHistorySnapshot>(
+        "load_workflow_history",
+      );
+      setHistorySnapshot(snapshot);
+    } catch (error) {
+      setNotice(messageFrom(error));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshHistory();
+  }, [refreshHistory]);
+
+  useEffect(() => {
     if (!preferencesLoaded) return;
     const timer = globalThis.setTimeout(() => {
       void invoke("save_preferences", { preferences }).catch((error) =>
@@ -269,6 +401,85 @@ function App() {
   const focusQueueItem = useCallback((id: string) => {
     queueItemRefs.current.get(id)?.focus();
   }, []);
+
+  const currentPresetSettings = useCallback(
+    (): UserPresetSettings => ({
+      engineId,
+      strength,
+      graphicsBackgroundPolicy,
+      prefix,
+      suffix,
+      numberingEnabled,
+      sequenceStart,
+      sequencePadding,
+      collisionPolicy,
+      resizeEnabled,
+      resizeWidth,
+      resizeHeight,
+      resizeAspect,
+      outputFormat,
+      pngCompression,
+      jpegQuality,
+      jpegBackground,
+      savedBackgroundMode:
+        savedBackgroundMode === "image" ? "none" : savedBackgroundMode,
+      savedBackgroundColor,
+      blurRadius,
+    }),
+    [
+      blurRadius,
+      collisionPolicy,
+      engineId,
+      graphicsBackgroundPolicy,
+      jpegBackground,
+      jpegQuality,
+      numberingEnabled,
+      outputFormat,
+      pngCompression,
+      prefix,
+      resizeAspect,
+      resizeEnabled,
+      resizeHeight,
+      resizeWidth,
+      savedBackgroundColor,
+      savedBackgroundMode,
+      sequencePadding,
+      sequenceStart,
+      strength,
+      suffix,
+    ],
+  );
+
+  const applyPreset = useCallback(
+    (preset: UserPreset) => {
+      const settings = preset.settings;
+      setEngineId(settings.engineId);
+      setStrength(settings.strength);
+      setGraphicsBackgroundPolicy(settings.graphicsBackgroundPolicy);
+      setPrefix(settings.prefix);
+      setSuffix(settings.suffix);
+      setNumberingEnabled(settings.numberingEnabled);
+      setSequenceStart(settings.sequenceStart);
+      setSequencePadding(settings.sequencePadding);
+      setCollisionPolicy(settings.collisionPolicy);
+      setResizeEnabled(settings.resizeEnabled);
+      setResizeWidth(settings.resizeWidth);
+      setResizeHeight(settings.resizeHeight);
+      setResizeAspect(settings.resizeAspect);
+      setOutputFormat(settings.outputFormat);
+      setPngCompression(settings.pngCompression);
+      setJpegQuality(settings.jpegQuality);
+      setJpegBackground(settings.jpegBackground);
+      setSavedBackgroundMode(settings.savedBackgroundMode);
+      setSavedBackgroundColor(settings.savedBackgroundColor);
+      setBlurRadius(settings.blurRadius);
+      setBackgroundImagePath(null);
+      setSelectedPresetId(preset.id);
+      setPresetName(preset.name);
+      announce(`${preset.name} applied.`);
+    },
+    [announce],
+  );
 
   const closeInspector = useCallback(() => {
     const requestId = inspectorRequest.current + 1;
@@ -289,6 +500,15 @@ function App() {
         previous.state !== progress.state
       ) {
         announce(`${previous.name}: ${stateLabel(progress.state)}.`);
+        if (
+          progress.state === "failed" &&
+          watchSourcedPaths.current.has(previous.path)
+        ) {
+          void invoke("report_watch_failure", {
+            path: previous.path,
+            reason: progress.error ?? "processing failed",
+          }).catch(() => undefined);
+        }
       }
       setItems((current) =>
         current.map((item) => {
@@ -337,13 +557,13 @@ function App() {
   );
 
   useEffect(() => {
-    if (!running) return;
+    if (!batchActive) return;
     const interval = globalThis.setInterval(
       () => setBatchClockMs(Date.now()),
       250,
     );
     return () => globalThis.clearInterval(interval);
-  }, [running]);
+  }, [batchActive]);
 
   const enqueueThumbnails = useCallback((newItems: QueueItem[]) => {
     thumbnailQueue.current.push(...newItems);
@@ -377,8 +597,11 @@ function App() {
   }, []);
 
   const addPaths = useCallback(
-    async (paths: string[]) => {
-      if (!paths.length || busyRef.current) return;
+    async (
+      paths: string[],
+      options?: { autoStart?: boolean; watchSourced?: boolean },
+    ): Promise<QueueItem[]> => {
+      if (!paths.length || busyRef.current) return [];
       setNotice(null);
       try {
         const candidates = await invoke<ImageCandidate[]>("discover_paths", {
@@ -391,6 +614,11 @@ function App() {
           state: "queued" as const,
           progress: 0,
         }));
+        if (options?.watchSourced) {
+          for (const candidate of candidates) {
+            watchSourcedPaths.current.add(candidate.path);
+          }
+        }
         setItems((current) => {
           const existing = new Set(current.map((item) => item.path));
           return [
@@ -399,7 +627,10 @@ function App() {
           ];
         });
 
-        enqueueThumbnails(newItems.slice(0, 40));
+        const added = newItems.filter((candidate) => {
+          return candidates.some((entry) => entry.path === candidate.path);
+        });
+        enqueueThumbnails(added.slice(0, 40));
 
         if (!candidates.length) {
           setNotice("No supported images were found in that selection.");
@@ -408,8 +639,13 @@ function App() {
             `${candidates.length} image${candidates.length === 1 ? "" : "s"} added to the queue.`,
           );
         }
+        if (options?.autoStart && added.length && !busyRef.current) {
+          void startBatchRef.current(added);
+        }
+        return added;
       } catch (error) {
         setNotice(messageFrom(error));
+        return [];
       }
     },
     [announce, enqueueThumbnails],
@@ -428,6 +664,21 @@ function App() {
       listen<DownloadProgress>("model-download-progress", (event) =>
         setDownload(event.payload),
       ),
+      listen<WatchCandidateReady>("watch-candidate-ready", (event) => {
+        if (busyRef.current || watchPausedRef.current) return;
+        void addPaths([event.payload.path], {
+          autoStart: watchAutoProcessRef.current,
+          watchSourced: true,
+        });
+      }),
+      listen<WatchFolderStatus>("watch-folder-status", (event) =>
+        setWatchStatus(event.payload),
+      ),
+      listen<string[]>("launch-paths-ready", (event) => {
+        if (event.payload.length) {
+          void addPaths(event.payload);
+        }
+      }),
       getCurrentWebview().onDragDropEvent((event) => {
         if (event.payload.type === "over" && !busyRef.current)
           setDragging(true);
@@ -444,8 +695,40 @@ function App() {
     };
   }, [addPaths, updateJob]);
 
+  useEffect(() => {
+    void invoke<WatchFoldersDocument>("load_watch_folders")
+      .then((document) => {
+        setWatchDocument(document);
+        watchAutoProcessRef.current = document.autoProcess;
+        watchPausedRef.current = document.paused;
+      })
+      .catch((error) => setNotice(messageFrom(error)));
+    void invoke<ContextActionStatus>("context_action_status")
+      .then(setContextActionStatus)
+      .catch((error) => setNotice(messageFrom(error)));
+    void invoke<string[]>("take_pending_launch_paths")
+      .then((paths) => {
+        if (paths.length) void addPaths(paths);
+      })
+      .catch(() => undefined);
+  }, [addPaths]);
+
+  useEffect(() => {
+    if (watchDocument) {
+      watchAutoProcessRef.current = watchDocument.autoProcess;
+      watchPausedRef.current = watchDocument.paused;
+    }
+  }, [watchDocument]);
+
   const queued = items.filter(
     (item) => item.state !== "completed" && item.state !== "skipped",
+  );
+  const selectedCompletedItem = useMemo(
+    () =>
+      items.find(
+        (item) => item.id === selectedQueueId && item.state === "completed",
+      ),
+    [items, selectedQueueId],
   );
   const selectedEngine = useMemo(
     () => engineCatalog?.engines.find((engine) => engine.id === engineId),
@@ -474,7 +757,18 @@ function App() {
       throw new Error("Choose a removal engine before starting the batch.");
     }
     return buildImagePipeline({
-      backgroundRemoval: { engineId: selectedEngine.id, strength },
+      backgroundRemoval: {
+        engineId: selectedEngine.id,
+        strength,
+        graphicsBackgroundPolicy:
+          selectedEngine.kind === "graphicsMethod"
+            ? graphicsBackgroundPolicy
+            : "allMatching",
+        graphicsMatteMode:
+          selectedEngine.kind === "graphicsMethod"
+            ? "backgroundUnmixV3"
+            : "legacyDistance",
+      },
       resize: resizeEnabled
         ? {
             width: Number(resizeWidth),
@@ -482,6 +776,31 @@ function App() {
             aspectPolicy: resizeAspect,
           }
         : null,
+      composite: (() => {
+        const stage: CompositeStage | null =
+          savedBackgroundMode === "none"
+            ? null
+            : savedBackgroundMode === "solid"
+              ? {
+                  kind: "solid",
+                  options: { color: hexToRgb(savedBackgroundColor) },
+                }
+              : savedBackgroundMode === "blurredSource"
+                ? { kind: "blurredSource", options: { radius: blurRadius } }
+                : backgroundImagePath
+                  ? {
+                      kind: "image",
+                      options: {
+                        path: backgroundImagePath,
+                        fit: backgroundImageFit,
+                      },
+                    }
+                  : null;
+        if (savedBackgroundMode === "image" && stage === null) {
+          throw new Error("Choose a local image for the saved background.");
+        }
+        return stage;
+      })(),
       encode: buildEncodeStage(
         outputFormat,
         jpegQuality,
@@ -505,6 +824,7 @@ function App() {
     });
   }, [
     collisionPolicy,
+    graphicsBackgroundPolicy,
     jpegBackground,
     jpegQuality,
     numberingEnabled,
@@ -517,6 +837,11 @@ function App() {
     resizeHeight,
     resizeWidth,
     selectedEngine?.id,
+    backgroundImageFit,
+    backgroundImagePath,
+    blurRadius,
+    savedBackgroundColor,
+    savedBackgroundMode,
     sequencePadding,
     sequenceStart,
     strength,
@@ -592,16 +917,16 @@ function App() {
       if (
         item !== activeItem ||
         item.stageObservedAtMs === undefined ||
-        !running
+        !batchActive
       ) {
         return recorded;
       }
       return recorded + Math.max(0, batchClockMs - item.stageObservedAtMs);
     },
-    [activeItem, batchClockMs, running],
+    [activeItem, batchClockMs, batchActive],
   );
   const batchEtaMs = useMemo(() => {
-    if (!running) return null;
+    if (!batchActive) return null;
     const completedDurations = items
       .filter((item) => item.state === "completed" && (item.elapsedMs ?? 0) > 0)
       .map((item) => item.elapsedMs ?? 0);
@@ -623,7 +948,7 @@ function App() {
           (activeItem ? elapsedForItem(activeItem) : 0),
       ),
     );
-  }, [activeItem, elapsedForItem, items, running]);
+  }, [activeItem, elapsedForItem, items, batchActive]);
 
   async function pickImages() {
     try {
@@ -666,6 +991,186 @@ function App() {
     }
   }
 
+  async function pickBackgroundImage() {
+    try {
+      const selection = await open({
+        title: "Choose saved background image",
+        multiple: false,
+        directory: false,
+        filters: [IMAGE_FILTER],
+      });
+      if (selection) setBackgroundImagePath(selection);
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function saveCurrentPreset() {
+    const name = presetName.trim();
+    if (!name) {
+      setNotice("Name the preset before saving it.");
+      return;
+    }
+    if (name.length > 48) {
+      setNotice("Preset names can be at most 48 characters.");
+      return;
+    }
+    const existing = userPresets.find(
+      (preset) => preset.id === selectedPresetId,
+    );
+    const preset: UserPreset = {
+      version: 1,
+      id: existing?.id ?? crypto.randomUUID(),
+      name,
+      settings: currentPresetSettings(),
+    };
+    try {
+      const saved = await invoke<UserPreset[]>("save_user_preset", { preset });
+      setUserPresets(saved);
+      setSelectedPresetId(preset.id);
+      setNotice(null);
+      announce(`${name} saved locally.`);
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function deleteSelectedPreset() {
+    if (!selectedPresetId) return;
+    try {
+      const remaining = await invoke<UserPreset[]>("delete_user_preset", {
+        id: selectedPresetId,
+      });
+      setUserPresets(remaining);
+      setSelectedPresetId(null);
+      setPresetName("");
+      setNotice(null);
+      announce("Preset removed.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function exportWorkflowHistory() {
+    try {
+      const destination = await saveDialog({
+        title: "Export workflow history",
+        defaultPath: `bg-destroyer-history-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!destination) return;
+      await invoke("export_workflow_history", { destination });
+      setNotice(null);
+      announce("Workflow history exported with its retained local paths.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function deleteHistoryRun(id: string) {
+    if (historyDeleteArmedId !== id) {
+      setHistoryDeleteArmedId(id);
+      return;
+    }
+    try {
+      const snapshot = await invoke<WorkflowHistorySnapshot>(
+        "delete_workflow_history_run",
+        { id },
+      );
+      setHistorySnapshot(snapshot);
+      setHistoryDeleteArmedId(null);
+      setNotice(null);
+      announce("History run deleted.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function clearWorkflowHistory() {
+    if (!historyClearArmed) {
+      setHistoryClearArmed(true);
+      return;
+    }
+    try {
+      const snapshot = await invoke<WorkflowHistorySnapshot>(
+        "clear_workflow_history",
+      );
+      setHistorySnapshot(snapshot);
+      setHistoryClearArmed(false);
+      setHistoryDeleteArmedId(null);
+      setNotice(null);
+      announce("Workflow history and its retained paths were cleared.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function rerunHistory(run: WorkflowHistoryRun) {
+    if (busy) return;
+    try {
+      const preparation = await invoke<HistoryRerunPreparation>(
+        "prepare_workflow_history_rerun",
+        { id: run.id },
+      );
+      if (!preparation.ready) {
+        const details = preparation.blockers
+          .slice(0, 3)
+          .map((blocker) => blocker.message)
+          .join(" · ");
+        const remaining = Math.max(0, preparation.blockers.length - 3);
+        setNotice(
+          `${details}${remaining ? ` · ${remaining} more blocker${remaining === 1 ? "" : "s"}` : ""}`,
+        );
+        return;
+      }
+
+      const nextVariantByPath = new Map<string, number>();
+      for (const item of items) {
+        nextVariantByPath.set(
+          item.path,
+          Math.max(
+            nextVariantByPath.get(item.path) ?? 1,
+            item.variantNumber ?? 1,
+          ),
+        );
+      }
+      const targets = preparation.candidates.map((candidate) => {
+        const previous = nextVariantByPath.get(candidate.path);
+        const variantNumber = previous === undefined ? undefined : previous + 1;
+        nextVariantByPath.set(candidate.path, variantNumber ?? 1);
+        return {
+          ...candidate,
+          id: crypto.randomUUID(),
+          variantNumber,
+          state: "queued" as const,
+          progress: 0,
+        };
+      });
+      if (!targets.length) {
+        setNotice("The saved run contains no files to repeat.");
+        return;
+      }
+      setItems((current) => [...current, ...targets]);
+      setSelectedQueueId(targets[0].id);
+      enqueueThumbnails(targets.slice(0, 40));
+      setActiveWorkspacePanel(null);
+      announce(
+        `${targets.length} history target${targets.length === 1 ? "" : "s"} revalidated and queued with the saved settings.`,
+      );
+      void startBatch(targets, preparation.pipeline);
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  function applyExactDimensionTemplate(width: string, height: string) {
+    setResizeEnabled(true);
+    setResizeWidth(width);
+    setResizeHeight(height);
+    setResizeAspect("fill");
+    announce(`Exact ${width} by ${height} center-crop dimensions applied.`);
+  }
+
   async function installEngine(engine: RemovalEngineStatus) {
     if (!engine.requiresDownload) return;
     setInstalling(true);
@@ -697,29 +1202,46 @@ function App() {
     }
   }
 
-  async function startBatch() {
-    const targets = items.filter(
-      (item) => item.state !== "completed" && item.state !== "skipped",
-    );
-    if (!targets.length || busy) return;
-    if (!selectedEngine) {
-      setNotice("Choose a removal engine before starting the batch.");
-      return;
-    }
+  async function startBatch(
+    explicitTargets?: QueueItem[],
+    pipelineOverride?: ImagePipeline,
+  ) {
+    const targets =
+      explicitTargets ??
+      items.filter(
+        (item) => item.state !== "completed" && item.state !== "skipped",
+      );
+    if (!targets.length || busy || batchLaunchActive.current) return;
     let pipeline: ImagePipeline;
     try {
-      pipeline = createPipeline();
+      pipeline = pipelineOverride ?? createPipeline();
     } catch (error) {
       setNotice(messageFrom(error));
       return;
     }
+    const pipelineRemoval = pipeline.operations.backgroundRemoval;
+    const batchEngine = pipelineRemoval
+      ? engineCatalog?.engines.find(
+          (engine) => engine.id === pipelineRemoval.engineId,
+        )
+      : null;
+    if (pipelineRemoval && !batchEngine) {
+      setNotice(
+        `The saved removal engine '${pipelineRemoval.engineId}' is not available in this release.`,
+      );
+      return;
+    }
+    batchLaunchActive.current = true;
     setNotice(null);
+    setBatchPhase((current) =>
+      reduceBatchScheduler(current, { type: "start" }),
+    );
     thumbnailQueue.current = [];
+    const targetIds = new Set(targets.map((item) => item.id));
     setItems((current) =>
       current.map((item) =>
-        item.state === "completed" || item.state === "skipped"
-          ? item
-          : {
+        targetIds.has(item.id)
+          ? {
               ...item,
               state: "queued",
               progress: 0,
@@ -727,40 +1249,185 @@ function App() {
               elapsedMs: undefined,
               stageObservedAtMs: undefined,
               error: undefined,
-              pendingEngineLabel: selectedEngine?.displayName,
-              pendingStrength: strength,
-            },
+              pendingEngineLabel: batchEngine?.displayName ?? "Conversion only",
+              pendingStrength: pipelineRemoval?.strength,
+            }
+          : item,
       ),
     );
     try {
-      if (
-        selectedEngine?.requiresDownload &&
-        selectedEngine.state !== "ready"
-      ) {
-        await installEngine(selectedEngine);
+      if (batchEngine?.requiresDownload && batchEngine.state !== "ready") {
+        await installEngine(batchEngine);
       }
-      setRunning(true);
+      let finishedSummary: BatchSummary | null = null;
       const summary = await invoke<BatchSummary>("process_batch", {
         requests: targets.map((item) => ({
           id: item.id,
           inputPath: item.path,
         })),
         pipeline,
+        recordHistory: historyEnabled,
       });
+      finishedSummary = summary;
       setBatchResult(summary);
-      if (summary.failed) {
+      if (summary.historyRecordedId) void refreshHistory();
+      if (summary.paused) {
         setNotice(
-          `${summary.failed} image${summary.failed === 1 ? "" : "s"} could not be processed.`,
+          "Batch paused after the current image. Remaining queue items stay queued.",
+        );
+        announce("Batch paused.");
+      } else if (summary.failed) {
+        setNotice(
+          `${summary.failed} image${summary.failed === 1 ? "" : "s"} could not be processed.${summary.historyWarning ? ` ${summary.historyWarning}` : ""}`,
         );
       } else if (summary.skipped) {
         setNotice(
-          `${summary.skipped} image${summary.skipped === 1 ? " was" : "s were"} skipped because the planned output already exists.`,
+          `${summary.skipped} image${summary.skipped === 1 ? " was" : "s were"} skipped because the planned output already exists.${summary.historyWarning ? ` ${summary.historyWarning}` : ""}`,
         );
+      } else if (summary.historyWarning) {
+        setNotice(summary.historyWarning);
+      }
+      setBatchPhase((current) =>
+        reduceBatchScheduler(current, {
+          type: "batch_finished",
+          paused: finishedSummary.paused,
+          cancelled: finishedSummary.cancelled,
+        }),
+      );
+    } catch (error) {
+      setNotice(messageFrom(error));
+      setBatchPhase((current) =>
+        reduceBatchScheduler(current, {
+          type: "batch_finished",
+          paused: false,
+          cancelled: 0,
+        }),
+      );
+    } finally {
+      batchLaunchActive.current = false;
+    }
+  }
+  startBatchRef.current = startBatch;
+
+  async function toggleWatchPaused() {
+    if (!watchDocument) return;
+    try {
+      const document = await invoke<WatchFoldersDocument>("set_watch_paused", {
+        paused: !watchDocument.paused,
+      });
+      setWatchDocument(document);
+      watchPausedRef.current = document.paused;
+      announce(
+        document.paused ? "Watch folders paused." : "Watch folders resumed.",
+      );
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function toggleWatchAutoProcess() {
+    if (!watchDocument) return;
+    const document = {
+      ...watchDocument,
+      autoProcess: !watchDocument.autoProcess,
+    };
+    try {
+      const saved = await invoke<WatchFoldersDocument>("save_watch_folders", {
+        document,
+      });
+      setWatchDocument(saved);
+      watchAutoProcessRef.current = saved.autoProcess;
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function addWatchFolderRoot() {
+    try {
+      const selected = await open({ directory: true, multiple: false });
+      if (!selected) return;
+      const path = Array.isArray(selected) ? selected[0] : selected;
+      const document = await invoke<WatchFoldersDocument>(
+        "add_watch_folder_root",
+        {
+          path,
+          recursive: true,
+        },
+      );
+      setWatchDocument(document);
+      announce("Watch folder added.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function removeWatchFolderRoot(rootId: string) {
+    try {
+      const document = await invoke<WatchFoldersDocument>(
+        "remove_watch_folder_root",
+        { rootId },
+      );
+      setWatchDocument(document);
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function installContextActions() {
+    try {
+      const status = await invoke<ContextActionStatus>(
+        "install_context_actions",
+      );
+      setContextActionStatus(status);
+      announce("Open with integration installed.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function removeContextActions() {
+    try {
+      const status = await invoke<ContextActionStatus>(
+        "remove_context_actions",
+      );
+      setContextActionStatus(status);
+      announce("Open with integration removed.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  async function checkForUpdates() {
+    if (updateChecking) {
+      return;
+    }
+    setUpdateChecking(true);
+    setUpdateCheck(null);
+    try {
+      const result = await invoke<UpdateCheckResult>("check_for_updates");
+      setUpdateCheck(result);
+      switch (result.status) {
+        case "upToDate":
+          announce("You already have the latest published release.");
+          break;
+        case "upgradeAvailable":
+          announce("A newer signed release is available.");
+          break;
+        case "downgradeOffered":
+          announce("The published manifest is older than this installation.");
+          break;
+        case "error":
+          announce(result.error ?? "Update check failed.");
+          break;
+        default: {
+          const unexpected: never = result.status;
+          throw new Error(`Unexpected update status: ${unexpected}`);
+        }
       }
     } catch (error) {
       setNotice(messageFrom(error));
     } finally {
-      setRunning(false);
+      setUpdateChecking(false);
     }
   }
 
@@ -805,10 +1472,29 @@ function App() {
     }
   }
 
+  async function pauseBatch() {
+    try {
+      setBatchPhase((current) =>
+        reduceBatchScheduler(current, { type: "pause_requested" }),
+      );
+      await invoke("pause_batch");
+      setNotice(
+        "Pause requested — the current image will finish before the queue stops.",
+      );
+      announce("Pause requested.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
   async function cancel() {
     try {
+      setBatchPhase((current) =>
+        reduceBatchScheduler(current, { type: "stop_requested" }),
+      );
       await invoke("cancel_batch");
       setNotice("Stop requested — cancelling active inference…");
+      announce("Stop requested.");
     } catch (error) {
       setNotice(messageFrom(error));
     }
@@ -859,7 +1545,39 @@ function App() {
       ),
     );
     setSelectedQueueId(id);
-    if (item) announce(`${item.name} queued for retry.`);
+    if (item) {
+      announce(
+        item.state === "completed"
+          ? `${item.name} queued for a new variant.`
+          : `${item.name} queued for retry.`,
+      );
+    }
+  }
+
+  function runVariant(item: QueueItem) {
+    if (busy || item.state !== "completed") return;
+    const previousVariants = items.filter(
+      (candidate) => candidate.path === item.path,
+    );
+    const variantNumber =
+      Math.max(
+        1,
+        ...previousVariants.map((candidate) => candidate.variantNumber ?? 1),
+      ) + 1;
+    const variant: QueueItem = {
+      id: crypto.randomUUID(),
+      path: item.path,
+      name: item.name,
+      sizeBytes: item.sizeBytes,
+      preview: item.preview,
+      variantNumber,
+      state: "queued",
+      progress: 0,
+    };
+    setItems((current) => [...current, variant]);
+    setSelectedQueueId(variant.id);
+    announce(`${item.name}, variant ${variantNumber}, is running.`);
+    void startBatch([variant]);
   }
 
   function handleQueueItemKeyDown(
@@ -902,7 +1620,8 @@ function App() {
       case "R":
         if (!busy && isTerminalJobState(item.state)) {
           event.preventDefault();
-          resetItem(item.id);
+          if (item.state === "completed") runVariant(item);
+          else resetItem(item.id);
         }
         return;
       case "Enter":
@@ -967,10 +1686,10 @@ function App() {
       );
       return;
     }
-    resetItem(item.id);
     closeInspector();
+    runVariant(item);
     setNotice(
-      `${item.name} is queued for reprocessing. Its existing result remains available unless a new result succeeds. The batch uses the settings shown when you start it.`,
+      `${item.name} is running as a distinct new variant with the current settings.`,
     );
   }
 
@@ -981,6 +1700,11 @@ function App() {
 
   function toggleWorkspacePanel(panel: WorkspacePanel) {
     setEnginePickerOpen(false);
+    setHistoryClearArmed(false);
+    setHistoryDeleteArmedId(null);
+    if (panel === "history" && activeWorkspacePanel !== "history") {
+      void refreshHistory();
+    }
     setActiveWorkspacePanel((current) => (current === panel ? null : panel));
   }
 
@@ -1037,7 +1761,7 @@ function App() {
   return (
     <>
       <div
-        className={`app-shell ${controlsOpen ? "controls-open" : ""} ${outputPanelOpen ? "output-open" : ""}`}
+        className={`app-shell ${workspacePanelOpen ? "workspace-panel-open" : ""} ${outputPanelOpen ? "output-open" : ""} ${historyPanelOpen ? "history-open" : ""}`}
         inert={Boolean(inspector)}
         aria-hidden={inspector ? true : undefined}
       >
@@ -1069,6 +1793,18 @@ function App() {
           </div>
           <div className="topbar-spacer" />
           <button
+            className="history-command"
+            aria-expanded={historyPanelOpen}
+            aria-controls="history-controls"
+            onClick={() => toggleWorkspacePanel("history")}
+            data-tooltip="Local workflow history, export, and exact re-run"
+          >
+            <HistoryIcon size={14} aria-hidden="true" />
+            <span>HISTORY</span>
+            <strong>{historySnapshot?.runs.length ?? 0}</strong>
+            <ChevronRight size={15} />
+          </button>
+          <button
             className="output-command"
             aria-expanded={outputPanelOpen}
             aria-controls="output-controls"
@@ -1088,22 +1824,6 @@ function App() {
           >
             <ShieldCheck size={17} />
           </span>
-          <button
-            className="button destroy-command controls-button"
-            aria-label={
-              controlsOpen
-                ? "Close DESTROY controls"
-                : "Open DESTROY controls: choose removal method and strength"
-            }
-            aria-expanded={controlsOpen}
-            aria-controls="background-controls"
-            onClick={() => toggleWorkspacePanel("background")}
-            disabled={busy}
-            data-tooltip="Choose removal method and strength"
-          >
-            <Crosshair size={17} aria-hidden="true" />
-            <span>DESTROY</span>
-          </button>
         </header>
 
         <main>
@@ -1168,8 +1888,9 @@ function App() {
                 >
                   <p id="queue-keyboard-help" className="sr-only">
                     Use the arrow keys, Home, or End to select an image. Press
-                    Delete to remove the selected image, R to retry a finished
-                    image, and Enter to inspect a completed output.
+                    Delete to remove the selected image, R to run a new variant
+                    of a completed image or retry failed work, and Enter to
+                    inspect a completed output.
                   </p>
                   {items.map((item, index) => {
                     const selected =
@@ -1181,7 +1902,7 @@ function App() {
                         key={item.id}
                         role="listitem"
                         aria-current={selected ? "true" : undefined}
-                        aria-label={`${item.name}, ${stateLabel(item.state)}`}
+                        aria-label={`${item.name}${item.variantNumber ? `, variant ${item.variantNumber}` : ""}, ${stateLabel(item.state)}`}
                         tabIndex={selected ? 0 : -1}
                         ref={(element) => {
                           if (element)
@@ -1203,6 +1924,11 @@ function App() {
                         <div className="item-body">
                           <div className="item-title-row">
                             <strong title={item.path}>{item.name}</strong>
+                            {item.variantNumber && (
+                              <span className="variant-badge">
+                                V{item.variantNumber}
+                              </span>
+                            )}
                             <span className={`status-badge ${item.state}`}>
                               {item.state === "completed" && (
                                 <Check size={12} />
@@ -1290,6 +2016,16 @@ function App() {
                               <FolderOpen size={16} />
                             </button>
                           )}
+                          {item.state === "completed" && (
+                            <button
+                              aria-label={`Run a new variant of ${item.name}`}
+                              data-tooltip="Run a distinct new variant with current settings (R)"
+                              disabled={busy}
+                              onClick={() => runVariant(item)}
+                            >
+                              <RotateCcw size={16} />
+                            </button>
+                          )}
                           {(item.state === "failed" ||
                             item.state === "skipped" ||
                             item.state === "cancelled") && (
@@ -1320,13 +2056,17 @@ function App() {
             </section>
 
             <aside id="background-controls" className="settings-column">
-              <button
-                className="mobile-controls-close icon-button"
-                aria-label="Close background controls"
-                onClick={() => setActiveWorkspacePanel(null)}
+              <div
+                className="destroy-rail-heading"
+                aria-label="Destroy controls"
               >
-                <X size={18} />
-              </button>
+                <Crosshair size={21} aria-hidden="true" />
+                <div>
+                  <span>BG DESTROYER</span>
+                  <strong>9000</strong>
+                </div>
+                <small>CONTROL RAIL</small>
+              </div>
               <section className="settings-card model-card engine-card">
                 <fieldset className="engine-type-fieldset">
                   <legend>TARGET TYPE</legend>
@@ -1467,6 +2207,40 @@ function App() {
                   </div>
                 )}
 
+                {selectedEngine?.kind === "graphicsMethod" && (
+                  <fieldset className="graphics-policy-fieldset">
+                    <legend>MATCHED COLOR</legend>
+                    <div className="graphics-policy-choices">
+                      <button
+                        type="button"
+                        aria-pressed={
+                          graphicsBackgroundPolicy === "edgeConnected"
+                        }
+                        disabled={busy}
+                        data-tooltip="Keep background-colored lettering and fills enclosed by contrasting artwork"
+                        onClick={() =>
+                          setGraphicsBackgroundPolicy("edgeConnected")
+                        }
+                      >
+                        PROTECT ENCLOSED
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={
+                          graphicsBackgroundPolicy === "allMatching"
+                        }
+                        disabled={busy}
+                        data-tooltip="Remove every pixel matching the estimated border background"
+                        onClick={() =>
+                          setGraphicsBackgroundPolicy("allMatching")
+                        }
+                      >
+                        REMOVE ALL
+                      </button>
+                    </div>
+                  </fieldset>
+                )}
+
                 <div className="strength-heading">
                   <label className="field-label" htmlFor="removal-strength">
                     STRENGTH
@@ -1556,6 +2330,277 @@ function App() {
                     <ExternalLink size={12} />
                   </button>
                 )}
+                {selectedCompletedItem && (
+                  <section
+                    className="variant-card"
+                    aria-label="Variant workflow"
+                  >
+                    <span>VARIANT TARGET</span>
+                    <strong title={selectedCompletedItem.path}>
+                      {selectedCompletedItem.name}
+                      {selectedCompletedItem.variantNumber
+                        ? ` · V${selectedCompletedItem.variantNumber}`
+                        : ""}
+                    </strong>
+                    <small>CURRENT SETTINGS → DISTINCT NEW OUTPUT</small>
+                    <button
+                      className="button variant-button"
+                      disabled={busy}
+                      onClick={() => runVariant(selectedCompletedItem)}
+                    >
+                      <RotateCcw size={15} /> RUN NEW VARIANT
+                    </button>
+                  </section>
+                )}
+                <fieldset className="settings-fieldset watch-fieldset">
+                  <legend>Watch folders</legend>
+                  <p className="watch-help">
+                    Monitor folders while the app is open. Processing never runs
+                    hidden in the background.
+                  </p>
+                  <div className="watch-controls">
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={busy || !watchDocument}
+                      aria-pressed={
+                        watchDocument ? !watchDocument.paused : false
+                      }
+                      onClick={() => void toggleWatchPaused()}
+                    >
+                      {watchDocument?.paused ? (
+                        <>
+                          <Play size={15} /> Resume watching
+                        </>
+                      ) : (
+                        <>
+                          <CircleStop size={15} /> Pause watching
+                        </>
+                      )}
+                    </button>
+                    <label className="watch-toggle">
+                      <input
+                        type="checkbox"
+                        checked={watchDocument?.autoProcess ?? false}
+                        disabled={
+                          busy || !watchDocument || watchDocument.paused
+                        }
+                        onChange={() => void toggleWatchAutoProcess()}
+                      />
+                      Auto-process stable files
+                    </label>
+                  </div>
+                  <div className="watch-status" aria-live="polite">
+                    <span>
+                      {watchStatus?.activeRoots ??
+                        watchDocument?.roots.filter((root) => root.enabled)
+                          .length ??
+                        0}{" "}
+                      active root
+                      {(watchStatus?.activeRoots ??
+                        watchDocument?.roots.filter((root) => root.enabled)
+                          .length ??
+                        0) === 1
+                        ? ""
+                        : "s"}
+                    </span>
+                    {(watchStatus?.quarantinedCount ??
+                      watchDocument?.quarantined.length ??
+                      0) > 0 && (
+                      <span>
+                        ·{" "}
+                        {watchStatus?.quarantinedCount ??
+                          watchDocument?.quarantined.length}{" "}
+                        quarantined
+                      </span>
+                    )}
+                    {watchStatus?.lastError && (
+                      <span className="watch-error">
+                        · {watchStatus.lastError}
+                      </span>
+                    )}
+                  </div>
+                  <ul className="watch-root-list">
+                    {(watchDocument?.roots ?? []).map((root) => (
+                      <li key={root.id}>
+                        <div>
+                          <strong>{compactPath(root.path, 28)}</strong>
+                          <small>
+                            {root.recursive ? "Recursive" : "Top level only"} ·{" "}
+                            {root.startupScan === "existingOnly"
+                              ? "Scans existing files on start"
+                              : "New files only"}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`Remove watch folder ${root.path}`}
+                          disabled={busy}
+                          onClick={() => void removeWatchFolderRoot(root.id)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={busy}
+                    onClick={() => void addWatchFolderRoot()}
+                  >
+                    <FolderOpen size={16} /> Add watch folder
+                  </button>
+                </fieldset>
+                <fieldset className="settings-fieldset batch-performance-fieldset">
+                  <legend>Batch throughput</legend>
+                  <p className="watch-help">
+                    Standard processes one image at a time for the lowest memory
+                    use. Performance overlaps decode and encode for
+                    conversion-only and Graphics &amp; Text batches; AI removal
+                    still runs one image at a time.
+                  </p>
+                  <div className="watch-controls">
+                    <label className="radio-label">
+                      <input
+                        type="radio"
+                        name="batch-performance-mode"
+                        value="standard"
+                        checked={batchPerformanceMode === "standard"}
+                        disabled={busy}
+                        onChange={() => setBatchPerformanceMode("standard")}
+                      />
+                      Standard
+                    </label>
+                    <label className="radio-label">
+                      <input
+                        type="radio"
+                        name="batch-performance-mode"
+                        value="performance"
+                        checked={batchPerformanceMode === "performance"}
+                        disabled={busy}
+                        onChange={() => setBatchPerformanceMode("performance")}
+                      />
+                      Performance
+                    </label>
+                  </div>
+                </fieldset>
+                <fieldset className="settings-fieldset context-actions-fieldset">
+                  <legend>Open with</legend>
+                  <p className="watch-help">
+                    Add a reversible OS Open with / Process with entry for
+                    supported images. Nothing is registered until you install it
+                    here.
+                  </p>
+                  <div className="watch-status" aria-live="polite">
+                    <span>
+                      {contextActionStatus?.installed
+                        ? "Installed"
+                        : "Not installed"}
+                    </span>
+                    {contextActionStatus?.detail && (
+                      <span> · {contextActionStatus.detail}</span>
+                    )}
+                  </div>
+                  <div className="watch-controls">
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={busy || contextActionStatus?.installed}
+                      onClick={() => void installContextActions()}
+                    >
+                      <ExternalLink size={15} /> Install integration
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={busy || !contextActionStatus?.installed}
+                      onClick={() => void removeContextActions()}
+                    >
+                      <Trash2 size={15} /> Remove integration
+                    </button>
+                  </div>
+                </fieldset>
+                {appVersion && (
+                  <div className="update-channel-block">
+                    <p
+                      className="app-version-line"
+                      aria-label="Application version"
+                    >
+                      v{appVersion.version} · {appVersion.channel} · manual
+                      updates only
+                    </p>
+                    <button
+                      type="button"
+                      className="button secondary update-check-button"
+                      disabled={busy || updateChecking}
+                      onClick={() => void checkForUpdates()}
+                      data-tooltip="Fetch the signed release manifest only when you click"
+                    >
+                      {updateChecking ? (
+                        <>
+                          <LoaderCircle size={15} className="spin" /> Checking…
+                        </>
+                      ) : (
+                        <>
+                          <Download size={15} /> Check for updates
+                        </>
+                      )}
+                    </button>
+                    {updateCheck && (
+                      <div
+                        className={`update-check-result update-check-result--${updateCheck.status}`}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {updateCheck.status === "upToDate" && (
+                          <p>You already have the latest published release.</p>
+                        )}
+                        {updateCheck.status === "upgradeAvailable" && (
+                          <>
+                            <p>
+                              Version {updateCheck.offeredVersion} is available
+                              on the {updateCheck.channel} channel.
+                            </p>
+                            {updateCheck.releaseNotes && (
+                              <p className="update-release-notes">
+                                {updateCheck.releaseNotes}
+                              </p>
+                            )}
+                            {updateCheck.rollbackGuidance && (
+                              <p className="update-rollback-guidance">
+                                {updateCheck.rollbackGuidance}
+                              </p>
+                            )}
+                            {updateCheck.artifactUrl && (
+                              <button
+                                type="button"
+                                className="button secondary"
+                                onClick={() =>
+                                  void openUrl(updateCheck.artifactUrl!).catch(
+                                    (error) => setNotice(messageFrom(error)),
+                                  )
+                                }
+                              >
+                                <ExternalLink size={15} /> Open download page
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {updateCheck.status === "downgradeOffered" && (
+                          <p>
+                            {updateCheck.error ??
+                              "The published manifest is older than this installation."}
+                          </p>
+                        )}
+                        {updateCheck.status === "error" && (
+                          <p>{updateCheck.error ?? "Update check failed."}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <button
                   className="output-summary"
                   aria-expanded={outputPanelOpen}
@@ -1607,6 +2652,94 @@ function App() {
                     </div>
                   </div>
 
+                  <fieldset className="settings-fieldset preset-fieldset">
+                    <legend>Workflow presets</legend>
+                    <label className="field-label" htmlFor="user-preset">
+                      Saved preset
+                    </label>
+                    <select
+                      id="user-preset"
+                      className="select-input"
+                      value={selectedPresetId ?? ""}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const preset = userPresets.find(
+                          (candidate) => candidate.id === event.target.value,
+                        );
+                        if (preset) applyPreset(preset);
+                        else {
+                          setSelectedPresetId(null);
+                          setPresetName("");
+                        }
+                      }}
+                    >
+                      <option value="">Choose saved preset…</option>
+                      {userPresets.map((preset) => (
+                        <option value={preset.id} key={preset.id}>
+                          {preset.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="preset-save-row">
+                      <input
+                        className="text-input"
+                        aria-label="Preset name"
+                        placeholder="Preset name"
+                        value={presetName}
+                        maxLength={48}
+                        disabled={busy}
+                        onChange={(event) => setPresetName(event.target.value)}
+                      />
+                      <button
+                        className="button secondary"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void saveCurrentPreset()}
+                      >
+                        {selectedPresetId ? "UPDATE" : "SAVE"}
+                      </button>
+                      {selectedPresetId && (
+                        <button
+                          className="icon-button danger"
+                          type="button"
+                          aria-label="Delete selected preset"
+                          data-tooltip="Delete selected preset"
+                          disabled={busy}
+                          onClick={() => void deleteSelectedPreset()}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      className="preset-template-row"
+                      aria-label="Exact size templates"
+                    >
+                      {EXACT_DIMENSION_TEMPLATES.map((template) => (
+                        <button
+                          className="text-button"
+                          type="button"
+                          key={template.label}
+                          disabled={busy}
+                          onClick={() =>
+                            applyExactDimensionTemplate(
+                              template.width,
+                              template.height,
+                            )
+                          }
+                        >
+                          {template.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="field-help">
+                      Presets are explicit local, versioned bundles. They never
+                      store folders, queued files, or custom background image
+                      paths. Exact-size templates use center crop; no platform
+                      branding is implied.
+                    </p>
+                  </fieldset>
+
                   <label className="field-label" htmlFor="output-format">
                     File format
                   </label>
@@ -1627,6 +2760,148 @@ function App() {
                     <option value="bmp">BMP — uncompressed alpha</option>
                     <option value="tiff">TIFF — uncompressed alpha</option>
                   </select>
+
+                  <fieldset className="settings-fieldset saved-background-fieldset">
+                    <legend>Saved background</legend>
+                    <label className="check-row">
+                      <input
+                        type="radio"
+                        name="saved-background"
+                        checked={savedBackgroundMode === "none"}
+                        disabled={busy}
+                        onChange={() => setSavedBackgroundMode("none")}
+                      />
+                      <span>
+                        <strong>Keep transparency</strong>
+                        <small>Alpha-capable formats retain the cutout.</small>
+                      </span>
+                    </label>
+                    <label className="check-row">
+                      <input
+                        type="radio"
+                        name="saved-background"
+                        checked={savedBackgroundMode === "solid"}
+                        disabled={busy}
+                        onChange={() => setSavedBackgroundMode("solid")}
+                      />
+                      <span>
+                        <strong>Solid color</strong>
+                        <small>
+                          Linear-light composite saved as opaque pixels.
+                        </small>
+                      </span>
+                    </label>
+                    {savedBackgroundMode === "solid" && (
+                      <div className="color-input-row">
+                        <input
+                          aria-label="Saved background color"
+                          type="color"
+                          value={savedBackgroundColor}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSavedBackgroundColor(event.target.value)
+                          }
+                        />
+                        <code>{savedBackgroundColor.toUpperCase()}</code>
+                      </div>
+                    )}
+                    <label className="check-row">
+                      <input
+                        type="radio"
+                        name="saved-background"
+                        checked={savedBackgroundMode === "blurredSource"}
+                        disabled={busy}
+                        onChange={() => setSavedBackgroundMode("blurredSource")}
+                      />
+                      <span>
+                        <strong>Blurred source</strong>
+                        <small>
+                          Uses the oriented original, behind the cutout.
+                        </small>
+                      </span>
+                    </label>
+                    {savedBackgroundMode === "blurredSource" && (
+                      <div className="strength-heading">
+                        <label className="field-label" htmlFor="blur-radius">
+                          Blur strength
+                        </label>
+                        <output htmlFor="blur-radius">{blurRadius}</output>
+                        <input
+                          id="blur-radius"
+                          className="strength-range"
+                          type="range"
+                          min="1"
+                          max="64"
+                          step="1"
+                          value={blurRadius}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setBlurRadius(Number(event.target.value))
+                          }
+                        />
+                      </div>
+                    )}
+                    <label className="check-row">
+                      <input
+                        type="radio"
+                        name="saved-background"
+                        checked={savedBackgroundMode === "image"}
+                        disabled={busy}
+                        onChange={() => setSavedBackgroundMode("image")}
+                      />
+                      <span>
+                        <strong>Custom image</strong>
+                        <small>
+                          Second image stays local and is never overwritten.
+                        </small>
+                      </span>
+                    </label>
+                    {savedBackgroundMode === "image" && (
+                      <>
+                        <button
+                          className="path-picker"
+                          type="button"
+                          onClick={() => void pickBackgroundImage()}
+                          disabled={busy}
+                          aria-label={`Choose custom background image. Current image: ${backgroundImagePath ?? "none"}`}
+                        >
+                          <ImagePlus size={17} />
+                          <span>
+                            {backgroundImagePath
+                              ? compactPath(backgroundImagePath, 28)
+                              : "Choose background image"}
+                          </span>
+                          <ChevronRight size={15} />
+                        </button>
+                        <label
+                          className="field-label"
+                          htmlFor="background-image-fit"
+                        >
+                          Image fit
+                        </label>
+                        <select
+                          id="background-image-fit"
+                          className="select-input"
+                          value={backgroundImageFit}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setBackgroundImageFit(
+                              event.target.value as CompositeImageFit,
+                            )
+                          }
+                        >
+                          <option value="cover">Cover · center crop</option>
+                          <option value="stretch">Stretch · exact size</option>
+                        </select>
+                      </>
+                    )}
+                    <p className="field-help prominent">
+                      A saved background makes every output opaque, including
+                      PNG, WebP, BMP, and TIFF. The result inspector shows the
+                      exact decoded saved file; checker and color buttons there
+                      remain view-only.
+                    </p>
+                  </fieldset>
 
                   {outputFormat === "png" && (
                     <>
@@ -1694,9 +2969,9 @@ function App() {
                         <code>{jpegBackground.toUpperCase()}</code>
                       </div>
                       <p className="field-help">
-                        JPEG has no alpha. The saved pixels are explicitly
-                        composited over this color in linear light; quality 100
-                        is still lossy.
+                        {savedBackgroundMode === "none"
+                          ? "JPEG has no alpha. The saved pixels are explicitly composited over this color in linear light; quality 100 is still lossy."
+                          : "The selected saved background is already opaque, so this JPEG matte has no visible effect. Quality 100 is still lossy."}
                       </p>
                     </fieldset>
                   )}
@@ -1977,10 +3252,265 @@ function App() {
                 </div>
               </section>
 
+              <section
+                id="history-controls"
+                className="settings-card output-drawer history-drawer"
+                hidden={!historyPanelOpen}
+                role="region"
+                aria-label="Workflow history"
+              >
+                <div className="output-drawer-heading history-drawer-heading">
+                  <div>
+                    <span>LOCAL WORKFLOW HISTORY</span>
+                    <h2>
+                      {historyEnabled ? "RECORDING ARMED" : "RECORDING OFF"}
+                    </h2>
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label="Close workflow history"
+                    onClick={() => setActiveWorkspacePanel(null)}
+                    data-tooltip="Close history (Escape)"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <div className="output-drawer-scroll history-drawer-scroll">
+                  <section className="history-policy-card">
+                    <label className="check-row history-opt-in">
+                      <input
+                        id="history-enabled"
+                        type="checkbox"
+                        checked={historyEnabled}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setHistoryEnabled(event.target.checked);
+                          announce(
+                            event.target.checked
+                              ? "Workflow history enabled. Future runs will retain local paths and settings."
+                              : "Workflow history paused. Existing records remain until cleared or expired.",
+                          );
+                        }}
+                      />
+                      <span>
+                        <strong>KEEP WORKFLOW HISTORY</strong>
+                        <small>
+                          Exact paths, settings, results, and byte facts.
+                        </small>
+                      </span>
+                    </label>
+                    <p>
+                      {historyEnabled
+                        ? "Future terminal batches are retained locally. No image pixels or thumbnails are copied."
+                        : historySnapshot?.runs.length
+                          ? "New recording is paused. Existing path-bearing records remain below until deleted or expired."
+                          : "No input paths are retained unless you enable this switch."}
+                    </p>
+                    <div className="history-retention-grid">
+                      <span>
+                        <small>RETENTION</small>
+                        <strong>
+                          {historySnapshot?.retentionDays ?? 30} DAYS
+                        </strong>
+                      </span>
+                      <span>
+                        <small>RUN LIMIT</small>
+                        <strong>{historySnapshot?.maximumRuns ?? 100}</strong>
+                      </span>
+                      <span>
+                        <small>LEDGER SIZE</small>
+                        <strong>
+                          {formatBytes(historySnapshot?.documentBytes ?? 0)}
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="history-actions">
+                      <button
+                        className="button secondary"
+                        type="button"
+                        disabled={busy || !(historySnapshot?.runs.length ?? 0)}
+                        onClick={() => void exportWorkflowHistory()}
+                      >
+                        <FileDown size={15} /> EXPORT JSON
+                      </button>
+                      <button
+                        className={`button secondary ${historyClearArmed ? "danger-confirm" : ""}`}
+                        type="button"
+                        disabled={busy || !(historySnapshot?.runs.length ?? 0)}
+                        onClick={() => void clearWorkflowHistory()}
+                      >
+                        <Trash2 size={15} />
+                        {historyClearArmed ? "CONFIRM CLEAR" : "CLEAR ALL"}
+                      </button>
+                    </div>
+                    {historyClearArmed && (
+                      <button
+                        className="text-button history-cancel-confirm"
+                        type="button"
+                        onClick={() => setHistoryClearArmed(false)}
+                      >
+                        CANCEL CLEAR
+                      </button>
+                    )}
+                  </section>
+
+                  {historyLoading && !historySnapshot ? (
+                    <div className="history-empty">
+                      <LoaderCircle size={20} className="spin" />
+                      <strong>LOADING LOCAL LEDGER</strong>
+                    </div>
+                  ) : !historySnapshot?.runs.length ? (
+                    <div className="history-empty">
+                      <HistoryIcon size={24} />
+                      <strong>NO RETAINED RUNS</strong>
+                      <span>
+                        Completed, failed, skipped, and cancelled files appear
+                        here only after opt-in.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="history-list">
+                      {historySnapshot.runs.map((run) => {
+                        const removal =
+                          run.pipeline.operations.backgroundRemoval;
+                        const engineLabel = run.engine.displayName;
+                        return (
+                          <article className="history-run" key={run.id}>
+                            <div className="history-run-heading">
+                              <div>
+                                <time
+                                  dateTime={new Date(
+                                    run.finishedAtUnixMs,
+                                  ).toISOString()}
+                                >
+                                  {historyTime(run.finishedAtUnixMs)}
+                                </time>
+                                <strong>
+                                  {engineLabel}
+                                  {removal ? ` · ${removal.strength}%` : ""}
+                                </strong>
+                              </div>
+                              <span>{run.results.length} FILES</span>
+                            </div>
+                            <p className="history-run-settings">
+                              {describeSavedOutput(run.pipeline)}
+                              {run.engine.kind === "aiModel" && (
+                                <span
+                                  title={`SHA-256 ${run.engine.modelSha256}`}
+                                >
+                                  MODEL {run.engine.modelVersion} · SHA{" "}
+                                  {run.engine.modelSha256?.slice(0, 10)}…
+                                </span>
+                              )}
+                            </p>
+                            <div className="history-run-facts">
+                              <span className="completed">
+                                {run.completed} SAVED
+                              </span>
+                              {run.skipped > 0 && (
+                                <span>{run.skipped} SKIPPED</span>
+                              )}
+                              {run.failed > 0 && (
+                                <span className="failed">
+                                  {run.failed} FAILED
+                                </span>
+                              )}
+                              {run.cancelled > 0 && (
+                                <span>{run.cancelled} CANCELLED</span>
+                              )}
+                            </div>
+                            <div className="history-storage-facts">
+                              <strong>
+                                {formatBytes(run.generatedStorageBytes)} OUTPUTS
+                              </strong>
+                              <span>{historyDeltaLabel(run)}</span>
+                            </div>
+                            <details className="history-files">
+                              <summary>PER-FILE RESULTS</summary>
+                              <div>
+                                {run.results.map((result) => (
+                                  <div
+                                    className={`history-file state-${result.state}`}
+                                    key={result.requestId}
+                                  >
+                                    <div>
+                                      <strong title={result.inputPath}>
+                                        {result.inputName}
+                                      </strong>
+                                      <span title={result.inputPath}>
+                                        {compactPath(result.inputPath, 42)}
+                                      </span>
+                                    </div>
+                                    <span>{stateLabel(result.state)}</span>
+                                    {result.output && (
+                                      <small title={result.output.path}>
+                                        {result.output.format.toUpperCase()} ·{" "}
+                                        {result.output.width}×
+                                        {result.output.height} ·{" "}
+                                        {formatBytes(result.output.sizeBytes)}
+                                      </small>
+                                    )}
+                                    {result.error && (
+                                      <small className="history-file-error">
+                                        {result.error}
+                                      </small>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </details>
+                            <div className="history-run-actions">
+                              <button
+                                className="button history-rerun"
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void rerunHistory(run)}
+                              >
+                                <RotateCcw size={15} /> RE-RUN EXACT
+                              </button>
+                              <button
+                                className={`button secondary ${historyDeleteArmedId === run.id ? "danger-confirm" : ""}`}
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void deleteHistoryRun(run.id)}
+                              >
+                                <Trash2 size={14} />
+                                {historyDeleteArmedId === run.id
+                                  ? "CONFIRM"
+                                  : "DELETE"}
+                              </button>
+                              {historyDeleteArmedId === run.id && (
+                                <button
+                                  className="text-button"
+                                  type="button"
+                                  onClick={() => setHistoryDeleteArmedId(null)}
+                                >
+                                  CANCEL
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+
               {items.length > 0 && (
                 <section className="batch-summary">
                   <div>
-                    <span>{running ? "Saved" : "Complete"}</span>
+                    <span>
+                      {batchActive
+                        ? batchPhase === "pausing"
+                          ? "Pausing"
+                          : batchPhase === "stopping"
+                            ? "Stopping"
+                            : "Running"
+                        : batchPhase === "paused"
+                          ? "Paused"
+                          : "Complete"}
+                    </span>
                     <strong>
                       {completedCount}/{items.length}
                     </strong>
@@ -1991,7 +3521,7 @@ function App() {
                   >
                     <span style={{ width: `${overallProgress}%` }} />
                   </div>
-                  {running && (
+                  {batchActive && (
                     <small
                       className="batch-eta"
                       title="Measured from completed, atomically saved images in this batch."
@@ -2053,13 +3583,34 @@ function App() {
                 </section>
               )}
 
-              {running ? (
+              {batchActive ? (
+                <div className="batch-action-group">
+                  <button
+                    className="button secondary pause-button"
+                    onClick={() => void pauseBatch()}
+                    disabled={batchPhase !== "running"}
+                    title="Pause after the current image finishes. Active AI inference is not paused."
+                  >
+                    <CircleStop size={18} /> PAUSE BATCH
+                  </button>
+                  <button
+                    className="button stop-button"
+                    onClick={() => void cancel()}
+                    title="Cancel queued work and interrupt active AI inference. An image already encoding may finish."
+                  >
+                    <CircleStop size={18} /> STOP BATCH
+                  </button>
+                </div>
+              ) : batchPhase === "paused" ? (
                 <button
-                  className="button stop-button"
-                  onClick={() => void cancel()}
-                  title="Cancel queued work and interrupt active AI inference. An image already encoding may finish."
+                  className="button launch-button"
+                  disabled={!queued.length || busy || !selectedEngine}
+                  onClick={() => void startBatch()}
+                  title="Resume processing the remaining queued images."
                 >
-                  <CircleStop size={18} /> STOP BATCH
+                  <Play size={18} fill="currentColor" />
+                  RESUME BATCH
+                  {queued.length > 0 && <span>{queued.length}</span>}
                 </button>
               ) : (
                 <button

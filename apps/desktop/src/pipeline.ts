@@ -1,6 +1,7 @@
 import type {
   BackgroundRemovalStage,
   CollisionPolicy,
+  CompositeStage,
   EncodeStageV2,
   ImagePipelineV2,
   OutputSequence,
@@ -18,6 +19,7 @@ export const MAX_OUTPUT_SEQUENCE_PADDING = 9;
 export interface ImagePipelineInput {
   backgroundRemoval: BackgroundRemovalStage | null;
   resize: ResizeOptions | null;
+  composite?: CompositeStage | null;
   encode: EncodeStageV2;
   outputDirectory: string | null;
   prefix: string;
@@ -37,6 +39,14 @@ interface RemovalPipelineInput {
 const ENGINE_ID_PATTERN = /^[a-z0-9-]{1,64}$/;
 const RESIZE_ASPECT_POLICIES = new Set(["fit", "fill", "stretch"]);
 const PNG_COMPRESSION_LEVELS = new Set(["fast", "balanced", "smallest"]);
+const GRAPHICS_BACKGROUND_POLICIES = new Set(["allMatching", "edgeConnected"]);
+const GRAPHICS_MATTE_MODES = new Set([
+  "legacyDistance",
+  "backgroundUnmixV1",
+  "backgroundUnmixV2",
+  "backgroundUnmixV3",
+]);
+const COMPOSITE_IMAGE_FITS = new Set(["cover", "stretch"]);
 const OUTPUT_AFFIX_FORBIDDEN = /[<>:"|?*/\\]|\p{Cc}/u;
 const UTF8_ENCODER = new TextEncoder();
 
@@ -59,7 +69,11 @@ function normalizeBackgroundRemoval(
   if (typeof removal !== "object") {
     throw new Error("Background removal options are invalid.");
   }
-  assertExactKeys(removal, ["engineId", "strength"], "Background removal");
+  assertExactKeys(
+    removal,
+    ["engineId", "strength", "graphicsBackgroundPolicy", "graphicsMatteMode"],
+    "Background removal",
+  );
   if (
     typeof removal.engineId !== "string" ||
     !ENGINE_ID_PATTERN.test(removal.engineId)
@@ -73,7 +87,27 @@ function normalizeBackgroundRemoval(
   ) {
     throw new Error("Removal strength must be an integer from 0 through 100.");
   }
-  return { engineId: removal.engineId, strength: removal.strength };
+  const graphicsBackgroundPolicy =
+    removal.graphicsBackgroundPolicy ?? "allMatching";
+  if (!GRAPHICS_BACKGROUND_POLICIES.has(graphicsBackgroundPolicy)) {
+    throw new Error("The graphics background policy is invalid.");
+  }
+  const graphicsMatteMode = removal.graphicsMatteMode ?? "legacyDistance";
+  if (!GRAPHICS_MATTE_MODES.has(graphicsMatteMode)) {
+    throw new Error("The graphics matte mode is invalid.");
+  }
+  if (
+    removal.engineId !== "graphics-text" &&
+    graphicsMatteMode !== "legacyDistance"
+  ) {
+    throw new Error("The clean graphics matte requires Graphics & Text.");
+  }
+  return {
+    engineId: removal.engineId,
+    strength: removal.strength,
+    graphicsBackgroundPolicy,
+    graphicsMatteMode,
+  };
 }
 
 function normalizeResize(resize: ResizeOptions | null): ResizeOptions | null {
@@ -104,6 +138,64 @@ function normalizeResize(resize: ResizeOptions | null): ResizeOptions | null {
     height: resize.height,
     aspectPolicy: resize.aspectPolicy,
   };
+}
+
+function normalizeComposite(
+  composite: CompositeStage | null,
+): CompositeStage | null {
+  if (composite === null) return null;
+  if (!composite || typeof composite !== "object") {
+    throw new Error("Saved background options are invalid.");
+  }
+  assertExactKeys(composite, ["kind", "options"], "Saved background");
+  if (!composite.options || typeof composite.options !== "object") {
+    throw new Error("Saved background options are invalid.");
+  }
+  switch (composite.kind) {
+    case "solid":
+      assertExactKeys(composite.options, ["color"], "Solid background");
+      return {
+        kind: "solid",
+        options: { color: normalizeRgbColor(composite.options.color) },
+      };
+    case "blurredSource":
+      assertExactKeys(composite.options, ["radius"], "Blurred background");
+      if (
+        !Number.isInteger(composite.options.radius) ||
+        composite.options.radius < 1 ||
+        composite.options.radius > 64
+      ) {
+        throw new Error("Blur strength must be an integer from 1 through 64.");
+      }
+      return {
+        kind: "blurredSource",
+        options: { radius: composite.options.radius },
+      };
+    case "image": {
+      assertExactKeys(composite.options, ["path", "fit"], "Image background");
+      const path = composite.options.path;
+      const isAbsolute = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path);
+      if (
+        typeof path !== "string" ||
+        !path ||
+        !isAbsolute ||
+        path.split(/[\\/]+/).includes("..")
+      ) {
+        throw new Error(
+          "Choose a local background image with an absolute path.",
+        );
+      }
+      if (!COMPOSITE_IMAGE_FITS.has(composite.options.fit)) {
+        throw new Error("The background image fit mode is invalid.");
+      }
+      return {
+        kind: "image",
+        options: { path, fit: composite.options.fit },
+      };
+    }
+    default:
+      throw new Error("The saved background mode is invalid.");
+  }
 }
 
 function normalizeRgbColor(color: RgbColor): RgbColor {
@@ -228,6 +320,7 @@ function normalizeSequence(
 export function buildImagePipeline({
   backgroundRemoval,
   resize,
+  composite = null,
   encode,
   outputDirectory,
   prefix,
@@ -259,6 +352,7 @@ export function buildImagePipeline({
 
   const normalizedRemoval = normalizeBackgroundRemoval(backgroundRemoval);
   const normalizedResize = normalizeResize(resize);
+  const normalizedComposite = normalizeComposite(composite);
   const normalizedEncode = normalizeEncode(encode);
 
   return {
@@ -268,6 +362,7 @@ export function buildImagePipeline({
       size: normalizedResize
         ? { kind: "resize", options: normalizedResize }
         : null,
+      composite: normalizedComposite,
     },
     encode: normalizedEncode,
     persistence: {
@@ -298,8 +393,13 @@ export function buildRemovalPipeline({
     throw new Error("The overwrite option is invalid.");
   }
   return buildImagePipeline({
-    backgroundRemoval: { engineId, strength },
+    backgroundRemoval: {
+      engineId,
+      strength,
+      graphicsBackgroundPolicy: "allMatching",
+    },
     resize: null,
+    composite: null,
     encode: {
       format: "png",
       compression: "balanced",

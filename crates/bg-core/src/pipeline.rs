@@ -3,8 +3,8 @@
 //! Decode, safety probing, EXIF orientation, and color decode are mandatory
 //! prerequisites and deliberately do not appear as caller-controlled stages.
 //! The field layout fixes execution order: optional background removal, then
-//! one optional size operation, exactly one encode, and exactly one atomic
-//! persistence stage.
+//! one optional size operation, optional explicit background compositing,
+//! exactly one encode, and exactly one atomic persistence stage.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -56,8 +56,11 @@ impl ImagePipeline {
                 background_removal: Some(BackgroundRemovalStage {
                     engine_id: options.engine_id.clone(),
                     strength: options.strength,
+                    graphics_background_policy: GraphicsBackgroundPolicy::AllMatching,
+                    graphics_matte_mode: GraphicsMatteMode::LegacyDistance,
                 }),
                 size: None,
+                composite: None,
             },
             encode: EncodeStage::Png {
                 compression: PngCompression::Balanced,
@@ -106,6 +109,35 @@ impl ImagePipeline {
                     feature: "schema v1 size operation",
                 });
             }
+            if self.operations.composite.is_some() {
+                return Err(CoreError::UnsupportedPipelineFeature {
+                    feature: "schema v1 background composite",
+                });
+            }
+            if self
+                .operations
+                .background_removal
+                .as_ref()
+                .is_some_and(|removal| {
+                    removal.graphics_background_policy != GraphicsBackgroundPolicy::AllMatching
+                })
+            {
+                return Err(CoreError::UnsupportedPipelineFeature {
+                    feature: "schema v1 graphics background policy",
+                });
+            }
+            if self
+                .operations
+                .background_removal
+                .as_ref()
+                .is_some_and(|removal| {
+                    removal.graphics_matte_mode != GraphicsMatteMode::LegacyDistance
+                })
+            {
+                return Err(CoreError::UnsupportedPipelineFeature {
+                    feature: "schema v1 graphics matte mode",
+                });
+            }
             if !matches!(self.encode, EncodeStage::TransparentPng) {
                 return Err(CoreError::UnsupportedPipelineFeature {
                     feature: "schema v1 non-PNG encoding",
@@ -130,9 +162,10 @@ impl ImagePipeline {
 
     /// Applies the capability gate of the current Rust executor.
     ///
-    /// Schema v1 remains removal-only. Schema v2 adds conversion, resize, and
-    /// format-specific encoding and all three collision policies. AI
-    /// upscaling remains reserved and must fail rather than being ignored.
+    /// Schema v1 remains removal-only. Schema v2 adds conversion, resize,
+    /// explicit background compositing, format-specific encoding, and all
+    /// three collision policies. AI upscaling remains reserved and must fail
+    /// rather than being ignored.
     pub fn validate_current_capabilities(&self) -> Result<(), CoreError> {
         self.validate()?;
         if let Some(size) = &self.operations.size {
@@ -151,7 +184,7 @@ impl ImagePipeline {
     /// unconditional prerequisite rather than a user-selectable stage.
     #[must_use]
     pub fn stage_order(&self) -> Vec<PipelineStageKind> {
-        let mut stages = Vec::with_capacity(4);
+        let mut stages = Vec::with_capacity(5);
         if self.operations.background_removal.is_some() {
             stages.push(PipelineStageKind::BackgroundRemoval);
         }
@@ -160,6 +193,9 @@ impl ImagePipeline {
                 SizeStage::Resize(_) => PipelineStageKind::Resize,
                 SizeStage::Upscale(_) => PipelineStageKind::Upscale,
             });
+        }
+        if self.operations.composite.is_some() {
+            stages.push(PipelineStageKind::Composite);
         }
         stages.push(PipelineStageKind::Encode);
         stages.push(PipelineStageKind::Persist);
@@ -177,8 +213,11 @@ impl Default for ImagePipeline {
                 background_removal: Some(BackgroundRemovalStage {
                     engine_id: crate::DEFAULT_ENGINE_ID.to_owned(),
                     strength: crate::DEFAULT_REMOVAL_STRENGTH,
+                    graphics_background_policy: GraphicsBackgroundPolicy::AllMatching,
+                    graphics_matte_mode: GraphicsMatteMode::LegacyDistance,
                 }),
                 size: None,
+                composite: None,
             },
             encode: EncodeStage::Png {
                 compression: PngCompression::Balanced,
@@ -204,6 +243,10 @@ pub struct OrderedImageOperations {
     /// Resize and upscale are mutually exclusive because there is one typed
     /// size slot. Processing support is capability-gated by future executors.
     pub size: Option<SizeStage>,
+    /// An explicit opaque backdrop applied after removal and optional resize,
+    /// then before encoding. It never changes a source image unless selected.
+    #[serde(default)]
+    pub composite: Option<CompositeStage>,
 }
 
 impl OrderedImageOperations {
@@ -214,8 +257,75 @@ impl OrderedImageOperations {
         if let Some(size) = &self.size {
             size.validate()?;
         }
+        if let Some(composite) = &self.composite {
+            composite.validate()?;
+        }
         Ok(())
     }
+}
+
+/// An explicit saved backdrop. Every variant produces fully opaque RGBA pixels
+/// before the encoder runs; it is distinct from JPEG's required final matte.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "options",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CompositeStage {
+    Solid { color: RgbColor },
+    BlurredSource { radius: u8 },
+    Image(CompositeImageStage),
+}
+
+impl CompositeStage {
+    fn validate(&self) -> Result<(), CoreError> {
+        match self {
+            Self::Solid { .. } => Ok(()),
+            Self::BlurredSource { radius } => {
+                if !(1..=64).contains(radius) {
+                    return Err(CoreError::InvalidCompositeBlurRadius {
+                        minimum: 1,
+                        maximum: 64,
+                    });
+                }
+                Ok(())
+            }
+            Self::Image(stage) => stage.validate(),
+        }
+    }
+}
+
+/// A locally selected second image. It is oriented independently, centered,
+/// then either cover-cropped or stretched to the post-resize foreground size.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompositeImageStage {
+    pub path: PathBuf,
+    pub fit: CompositeImageFit,
+}
+
+impl CompositeImageStage {
+    fn validate(&self) -> Result<(), CoreError> {
+        if self.path.as_os_str().is_empty()
+            || !self.path.is_absolute()
+            || self
+                .path
+                .components()
+                .any(|component| matches!(component, Component::ParentDir))
+        {
+            return Err(CoreError::InvalidCompositeImagePath);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CompositeImageFit {
+    Cover,
+    Stretch,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -223,6 +333,19 @@ impl OrderedImageOperations {
 pub struct BackgroundRemovalStage {
     pub engine_id: String,
     pub strength: u8,
+    /// Graphics & Text uses this to decide whether background-colored regions
+    /// enclosed by contrasting artwork are details or additional background.
+    /// The legacy color-only behavior is the serde default so old schema-v2
+    /// snapshots retain their exact meaning when reloaded.
+    #[serde(
+        default,
+        skip_serializing_if = "GraphicsBackgroundPolicy::is_all_matching"
+    )]
+    pub graphics_background_policy: GraphicsBackgroundPolicy,
+    /// Versioned Graphics & Text edge-color behavior. Missing historical
+    /// snapshots retain the original distance-only matte and source RGB.
+    #[serde(default, skip_serializing_if = "GraphicsMatteMode::is_legacy")]
+    pub graphics_matte_mode: GraphicsMatteMode,
 }
 
 impl BackgroundRemovalStage {
@@ -231,7 +354,60 @@ impl BackgroundRemovalStage {
         if self.strength > 100 {
             return Err(CoreError::InvalidStrength);
         }
+        if self.engine_id != crate::GRAPHICS_ENGINE_ID
+            && self.graphics_matte_mode != GraphicsMatteMode::LegacyDistance
+        {
+            return Err(CoreError::UnsupportedPipelineFeature {
+                feature: "graphics matte mode on a non-Graphics engine",
+            });
+        }
         Ok(())
+    }
+}
+
+/// How the model-free Graphics & Text method interprets pixels matching its
+/// estimated border background. AI engines ignore this field.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphicsBackgroundPolicy {
+    /// Legacy behavior: every matching pixel is removable, even when enclosed.
+    #[default]
+    AllMatching,
+    /// Remove only matching pixels four-connected to the outer image frame.
+    EdgeConnected,
+}
+
+impl GraphicsBackgroundPolicy {
+    const fn is_all_matching(&self) -> bool {
+        matches!(self, Self::AllMatching)
+    }
+}
+
+/// How Graphics & Text constructs removable edge colors after estimating the
+/// background surface. This is explicitly versioned so old terminal snapshots
+/// never acquire new RGB behavior when reprocessed.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphicsMatteMode {
+    /// Historical distance-only alpha. Source RGB is retained byte-for-byte.
+    #[default]
+    LegacyDistance,
+    /// Unmix the estimated background from removable antialias pixels while
+    /// retaining the existing strength-controlled distance gate.
+    BackgroundUnmixV1,
+    /// Harden the foreground side of the fitted edge, flatten endpoint-colored
+    /// solid marks, preserve only meaningful enclosed background regions, and
+    /// fill tiny enclosed pinholes from their surrounding foreground color.
+    BackgroundUnmixV2,
+    /// Retain the continuous V1 exterior edge while cleaning monochrome
+    /// protected interiors with an opaque antialias ramp and filling only
+    /// microscopic enclosed pinholes.
+    BackgroundUnmixV3,
+}
+
+impl GraphicsMatteMode {
+    const fn is_legacy(&self) -> bool {
+        matches!(self, Self::LegacyDistance)
     }
 }
 
@@ -586,6 +762,7 @@ pub enum PipelineStageKind {
     BackgroundRemoval,
     Resize,
     Upscale,
+    Composite,
     Encode,
     Persist,
 }
@@ -642,7 +819,8 @@ mod tests {
                 "schemaVersion": 2,
                 "operations": {
                     "backgroundRemoval": { "engineId": "u2netp", "strength": 50 },
-                    "size": null
+                    "size": null,
+                    "composite": null
                 },
                 "encode": {
                     "format": "png",
@@ -677,6 +855,8 @@ mod tests {
             Some(BackgroundRemovalStage {
                 engine_id: crate::GRAPHICS_ENGINE_ID.to_owned(),
                 strength: 100,
+                graphics_background_policy: GraphicsBackgroundPolicy::AllMatching,
+                graphics_matte_mode: GraphicsMatteMode::LegacyDistance,
             })
         );
         assert_eq!(
@@ -691,6 +871,88 @@ mod tests {
                 collision: CollisionPolicy::ReplaceExistingOutput,
             }
         );
+    }
+
+    #[test]
+    fn graphics_background_policy_is_explicit_without_relabeling_old_snapshots() {
+        let mut legacy_value = serde_json::to_value(ImagePipeline::default()).unwrap();
+        legacy_value["operations"]["backgroundRemoval"]["engineId"] =
+            json!(crate::GRAPHICS_ENGINE_ID);
+        let legacy: ImagePipeline =
+            serde_json::from_value(legacy_value).expect("old schema-v2 snapshot");
+        assert_eq!(
+            legacy
+                .operations
+                .background_removal
+                .as_ref()
+                .unwrap()
+                .graphics_background_policy,
+            GraphicsBackgroundPolicy::AllMatching
+        );
+        assert_eq!(
+            legacy
+                .operations
+                .background_removal
+                .as_ref()
+                .unwrap()
+                .graphics_matte_mode,
+            GraphicsMatteMode::LegacyDistance
+        );
+
+        let mut protected = legacy.clone();
+        protected
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_background_policy = GraphicsBackgroundPolicy::EdgeConnected;
+        assert_eq!(
+            serde_json::to_value(&protected).unwrap()["operations"]["backgroundRemoval"]["graphicsBackgroundPolicy"],
+            json!("edgeConnected")
+        );
+
+        let mut invalid = serde_json::to_value(protected).unwrap();
+        invalid["operations"]["backgroundRemoval"]["graphicsBackgroundPolicy"] =
+            json!("guessFromImage");
+        assert!(serde_json::from_value::<ImagePipeline>(invalid).is_err());
+
+        let mut clean = legacy;
+        clean
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_matte_mode = GraphicsMatteMode::BackgroundUnmixV1;
+        assert_eq!(
+            serde_json::to_value(&clean).unwrap()["operations"]["backgroundRemoval"]["graphicsMatteMode"],
+            json!("backgroundUnmixV1")
+        );
+
+        clean
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_matte_mode = GraphicsMatteMode::BackgroundUnmixV2;
+        assert_eq!(
+            serde_json::to_value(&clean).unwrap()["operations"]["backgroundRemoval"]["graphicsMatteMode"],
+            json!("backgroundUnmixV2")
+        );
+
+        clean
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_matte_mode = GraphicsMatteMode::BackgroundUnmixV3;
+        assert_eq!(
+            serde_json::to_value(&clean).unwrap()["operations"]["backgroundRemoval"]["graphicsMatteMode"],
+            json!("backgroundUnmixV3")
+        );
+
+        let mut invalid = serde_json::to_value(clean).unwrap();
+        invalid["operations"]["backgroundRemoval"]["graphicsMatteMode"] = json!("futureGuess");
+        assert!(serde_json::from_value::<ImagePipeline>(invalid).is_err());
     }
 
     #[test]
@@ -729,6 +991,48 @@ mod tests {
         assert!(matches!(
             pipeline.validate_current_capabilities(),
             Err(CoreError::UnsupportedPipelineFeature { feature: "upscale" })
+        ));
+    }
+
+    #[test]
+    fn composite_is_ordered_after_resize_and_validates_its_local_source() {
+        let mut pipeline = ImagePipeline::default();
+        pipeline.operations.background_removal = None;
+        pipeline.operations.size = Some(SizeStage::Resize(ResizeStage {
+            width: 640,
+            height: 480,
+            aspect_policy: ResizeAspectPolicy::Fit,
+        }));
+        pipeline.operations.composite = Some(CompositeStage::Solid {
+            color: RgbColor {
+                red: 7,
+                green: 8,
+                blue: 9,
+            },
+        });
+        assert!(pipeline.validate_current_capabilities().is_ok());
+        assert_eq!(
+            pipeline.stage_order(),
+            vec![
+                PipelineStageKind::Resize,
+                PipelineStageKind::Composite,
+                PipelineStageKind::Encode,
+                PipelineStageKind::Persist,
+            ]
+        );
+
+        pipeline.operations.composite = Some(CompositeStage::BlurredSource { radius: 0 });
+        assert!(matches!(
+            pipeline.validate(),
+            Err(CoreError::InvalidCompositeBlurRadius { .. })
+        ));
+        pipeline.operations.composite = Some(CompositeStage::Image(CompositeImageStage {
+            path: PathBuf::from("relative-background.png"),
+            fit: CompositeImageFit::Cover,
+        }));
+        assert!(matches!(
+            pipeline.validate(),
+            Err(CoreError::InvalidCompositeImagePath)
         ));
     }
 
@@ -774,6 +1078,8 @@ mod tests {
         pipeline.operations.background_removal = Some(BackgroundRemovalStage {
             engine_id: "unknown MODEL".to_owned(),
             strength: 101,
+            graphics_background_policy: GraphicsBackgroundPolicy::AllMatching,
+            graphics_matte_mode: GraphicsMatteMode::LegacyDistance,
         });
         assert!(matches!(
             pipeline.validate(),
@@ -783,6 +1089,8 @@ mod tests {
         pipeline.operations.background_removal = Some(BackgroundRemovalStage {
             engine_id: crate::DEFAULT_ENGINE_ID.to_owned(),
             strength: 101,
+            graphics_background_policy: GraphicsBackgroundPolicy::AllMatching,
+            graphics_matte_mode: GraphicsMatteMode::LegacyDistance,
         });
         assert!(matches!(
             pipeline.validate(),
@@ -829,6 +1137,77 @@ mod tests {
         let mut pipeline: ImagePipeline = serde_json::from_value(legacy).expect("legacy schema");
         assert!(pipeline.validate_current_capabilities().is_ok());
 
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_background_policy = GraphicsBackgroundPolicy::EdgeConnected;
+        assert!(matches!(
+            pipeline.validate(),
+            Err(CoreError::UnsupportedPipelineFeature {
+                feature: "schema v1 graphics background policy"
+            })
+        ));
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_background_policy = GraphicsBackgroundPolicy::AllMatching;
+
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .engine_id = crate::GRAPHICS_ENGINE_ID.to_owned();
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_matte_mode = GraphicsMatteMode::BackgroundUnmixV1;
+        assert!(matches!(
+            pipeline.validate(),
+            Err(CoreError::UnsupportedPipelineFeature {
+                feature: "schema v1 graphics matte mode"
+            })
+        ));
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_matte_mode = GraphicsMatteMode::LegacyDistance;
+
+        pipeline.schema_version = IMAGE_PIPELINE_SCHEMA_VERSION;
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .engine_id = crate::DEFAULT_ENGINE_ID.to_owned();
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_matte_mode = GraphicsMatteMode::BackgroundUnmixV1;
+        assert!(matches!(
+            pipeline.validate(),
+            Err(CoreError::UnsupportedPipelineFeature {
+                feature: "graphics matte mode on a non-Graphics engine"
+            })
+        ));
+        pipeline.schema_version = LEGACY_IMAGE_PIPELINE_SCHEMA_VERSION;
+        pipeline
+            .operations
+            .background_removal
+            .as_mut()
+            .unwrap()
+            .graphics_matte_mode = GraphicsMatteMode::LegacyDistance;
+
         pipeline.operations.background_removal = None;
         assert!(matches!(
             pipeline.validate(),
@@ -840,6 +1219,8 @@ mod tests {
         pipeline.operations.background_removal = Some(BackgroundRemovalStage {
             engine_id: crate::DEFAULT_ENGINE_ID.to_owned(),
             strength: 50,
+            graphics_background_policy: GraphicsBackgroundPolicy::AllMatching,
+            graphics_matte_mode: GraphicsMatteMode::LegacyDistance,
         });
         pipeline.encode = EncodeStage::Webp {
             metadata: MetadataPolicy::Strip,

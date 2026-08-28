@@ -1,0 +1,16 @@
+{
+  "productName": "BG Destroyer 9000 (Offline WebView2)",
+  "bundle": {
+    "shortDescription": "Local AI background removal with embedded WebView2 runtime",
+    "longDescription": "Remove image backgrounds locally with an embedded Microsoft Edge WebView2 runtime for fully offline Windows installation.",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      },
+      "nsis": {
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

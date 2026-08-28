@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,6 +23,13 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python3 -m unittest discover -s tools/codec-qualification -p 'test_*.py' -v
+      - name: Materialize and validate AVIF production-entry fuzz corpus
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          corpus="$RUNNER_TEMP/avif-production-entry-fuzz-corpus"
+          python3 tools/codec-qualification/fuzz_avif_production_entry.py --write-corpus "$corpus"
+          python3 tools/codec-qualification/fuzz_avif_production_entry.py --validate-corpus "$corpus"
       - name: Validate codec candidate registry
         env:
           PYTHONDONTWRITEBYTECODE: "1"
@@ -126,20 +134,104 @@ jobs:
         run: python scripts/check-production-codecs.py
       - run: cargo clippy -p bg-core -p bg-io -p bg-inference -p bg-pipeline -p bg-qualification --all-targets -- -D warnings
       - run: cargo test -p bg-core -p bg-io -p bg-inference -p bg-pipeline -p bg-qualification
+      - name: Audit release dependency licenses
+        run: node scripts/audit-release-licenses.mjs
+      - name: Generate release evidence bundle
+        run: node scripts/generate-release-evidence.mjs
+      - name: Test packaged smoke contract wiring
+        run: |
+          node --test scripts/packaged-smoke/contract.test.mjs
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/packaged-smoke -p 'test_*.py' -v
 
-  model-smoke:
-    name: Current ORT model smoke
-    needs: rust-core
-    runs-on: ubuntu-24.04
+  reproducible-linux:
+    name: Linux unsigned reproducible build
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: scripts/fetch-model.sh "$RUNNER_TEMP/u2netp.onnx"
-      - run: cargo test -p bg-inference --test runtime_smoke current_ort_loads_and_runs_the_pinned_model -- --ignored
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Compare unsigned release binaries across two clean builders
+        run: scripts/reproducible-build/compare-unsigned-linux.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-x64-unsigned-repro-report
+          path: dist/reproducible-build/linux-x64-unsigned-binary.json
+          if-no-files-found: error
+
+  reproducible-macos:
+    name: macOS unsigned reproducible build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Compare unsigned release binaries across two clean builders
+        run: scripts/reproducible-build/compare-unsigned-macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos-arm64-unsigned-repro-report
+          path: dist/reproducible-build/macos-unsigned-binary.json
+          if-no-files-found: error
+
+  reproducible-windows:
+    name: Windows unsigned reproducible build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Compare unsigned release binaries across two clean builders
+        shell: pwsh
+        run: ./scripts/reproducible-build/compare-unsigned-windows.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-x64-unsigned-repro-report
+          path: dist/reproducible-build/windows-x64-unsigned-binary.json
+          if-no-files-found: error
+
+  model-smoke:
+    name: Current ORT model smoke (${{ matrix.name }})
+    needs: rust-core
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            runner: ubuntu-24.04
+          - name: Windows x64
+            runner: windows-2025
+          - name: macOS arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Fetch pinned U²-Net Portable model
+        shell: bash
+        run: scripts/fetch-model.sh "$RUNNER_TEMP/u2netp.onnx"
+      - name: Session-create and one-image inference smoke
+        shell: bash
         env:
           BG_DESTROYER_TEST_MODEL: ${{ runner.temp }}/u2netp.onnx
-      - run: cargo test -p bg-inference --test runtime_smoke current_ort_terminates_an_active_pinned_model_run -- --ignored
-        env:
-          BG_DESTROYER_TEST_MODEL: ${{ runner.temp }}/u2netp.onnx
+        run: |
+          set -eu
+          cargo test -p bg-inference --test runtime_smoke current_ort_loads_and_runs_the_pinned_model -- --ignored
+          cargo test -p bg-inference --test runtime_smoke current_ort_terminates_an_active_pinned_model_run -- --ignored
 
   native-shell:
     name: Native package preflight (${{ matrix.name }})
@@ -162,11 +254,19 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: 0.11.18
+          enable-cache: true
+          cache-dependency-glob: tools/model-export/uv.lock
+      - name: Sync golden-corpus materializer environment
+        working-directory: tools/model-export
+        run: uv sync --frozen
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb bubblewrap rpm
       - name: Build target-native packages through the repository entry point
         shell: bash
         run: |
@@ -176,24 +276,83 @@ jobs:
             macOS) pnpm build -- --bundles app,dmg ;;
             *) echo "unsupported runner OS: $RUNNER_OS" >&2; exit 1 ;;
           esac
-      - name: Smoke the Linux AppImage without a development server
+      - name: Run Linux AppImage packaged smoke harness
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -eu
+          scripts/fetch-model.sh "$RUNNER_TEMP/u2netp.onnx"
           artifact=$(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)
           test -n "$artifact"
-          test -x "$artifact"
-          smoke_root=$(mktemp -d)
-          mkdir "$smoke_root/config" "$smoke_root/data" "$smoke_root/cache"
-          set +e
-          APPIMAGE_EXTRACT_AND_RUN=1 \
-            XDG_CONFIG_HOME="$smoke_root/config" \
-            XDG_DATA_HOME="$smoke_root/data" \
-            XDG_CACHE_HOME="$smoke_root/cache" \
-            timeout 8s xvfb-run -a "$artifact" >"$smoke_root/launch.log" 2>&1
-          launch_status=$?
-          set -e
-          cat "$smoke_root/launch.log"
-          test "$launch_status" -eq 124
-          ! grep -Eqi 'localhost|connection refused|fatal|panic' "$smoke_root/launch.log"
+          chmod +x scripts/packaged-smoke/linux-appimage.sh
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            scripts/packaged-smoke/linux-appimage.sh "$artifact"
+      - name: Run Linux .deb packaged smoke harness
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          deb="$(find target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$deb"
+          chmod +x scripts/packaged-smoke/linux-deb.sh
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            scripts/packaged-smoke/linux-deb.sh "$deb"
+      - name: Run Linux RPM packaged smoke harness
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          rpm_pkg="$(find target/release/bundle/rpm -maxdepth 1 -type f -name '*.rpm' -print -quit)"
+          test -n "$rpm_pkg"
+          chmod +x scripts/packaged-smoke/linux-rpm.sh
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            scripts/packaged-smoke/linux-rpm.sh "$rpm_pkg"
+      - name: Run Windows packaged smoke harness
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          scripts/fetch-model.sh "$RUNNER_TEMP/u2netp.onnx"
+          binary="$(find target/release -maxdepth 1 -type f -name 'bg-destroyer-desktop.exe' -print -quit)"
+          test -n "$binary"
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            pwsh -File scripts/packaged-smoke/windows-installer.ps1 -BinaryPath "$binary"
+      - name: Run Windows NSIS install/uninstall packaged smoke harness
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          installer="$(find target/release/bundle/nsis -maxdepth 1 -type f -name '*-setup.exe' -print -quit)"
+          test -n "$installer"
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            pwsh -File scripts/packaged-smoke/windows-nsis-install.ps1 -InstallerPath "$installer"
+      - name: Run Windows MSI install/uninstall packaged smoke harness
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          installer="$(find target/release/bundle/msi -maxdepth 1 -type f -name '*.msi' -print -quit)"
+          test -n "$installer"
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            pwsh -File scripts/packaged-smoke/windows-msi-install.ps1 -InstallerPath "$installer"
+      - name: Run macOS packaged smoke harness
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          scripts/fetch-model.sh "$RUNNER_TEMP/u2netp.onnx"
+          app_bundle=$(find target/release/bundle/macos -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "$app_bundle"
+          chmod +x scripts/packaged-smoke/macos-dmg.sh
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            scripts/packaged-smoke/macos-dmg.sh "$app_bundle"
+      - name: Run macOS DMG install packaged smoke harness
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          dmg="$(find target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          test -n "$dmg"
+          chmod +x scripts/packaged-smoke/macos-dmg-install.sh
+          BG_DESTROYER_TEST_MODEL="$RUNNER_TEMP/u2netp.onnx" \
+            scripts/packaged-smoke/macos-dmg-install.sh "$dmg"

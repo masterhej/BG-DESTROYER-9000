@@ -6,6 +6,7 @@ members = [
   "crates/bg-io",
   "crates/bg-pipeline",
   "crates/bg-qualification",
+  "tools/engine-benchmark",
 ]
 resolver = "2"
 
@@ -34,6 +35,7 @@ tiff = { version = "=0.11.3", default-features = false }
 tracing = "0.1.41"
 unicode-normalization = "=0.1.25"
 uuid = { version = "1.18.1", features = ["v4", "serde"] }
+notify = "7.0.0"
 walkdir = "2.5.0"
 
 [profile.release]

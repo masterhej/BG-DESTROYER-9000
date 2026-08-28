@@ -46,8 +46,14 @@ describe("schema-v2 image pipeline", () => {
     ).toEqual({
       schemaVersion: 2,
       operations: {
-        backgroundRemoval: { engineId: "u2netp", strength: 50 },
+        backgroundRemoval: {
+          engineId: "u2netp",
+          strength: 50,
+          graphicsBackgroundPolicy: "allMatching",
+          graphicsMatteMode: "legacyDistance",
+        },
         size: null,
+        composite: null,
       },
       encode: {
         format: "png",
@@ -65,6 +71,94 @@ describe("schema-v2 image pipeline", () => {
         collision: "rename",
       },
     });
+  });
+
+  it("versions both graphics clean mattes without relabeling old inputs", () => {
+    const pipeline = buildImagePipeline({
+      ...validPipelineInput(),
+      backgroundRemoval: {
+        engineId: "graphics-text",
+        strength: 50,
+        graphicsBackgroundPolicy: "edgeConnected",
+        graphicsMatteMode: "backgroundUnmixV3",
+      },
+    });
+    expect(
+      pipeline.operations.backgroundRemoval?.graphicsBackgroundPolicy,
+    ).toBe("edgeConnected");
+    expect(pipeline.operations.backgroundRemoval?.graphicsMatteMode).toBe(
+      "backgroundUnmixV3",
+    );
+
+    const v2 = buildImagePipeline({
+      ...validPipelineInput(),
+      backgroundRemoval: {
+        engineId: "graphics-text",
+        strength: 50,
+        graphicsBackgroundPolicy: "edgeConnected",
+        graphicsMatteMode: "backgroundUnmixV2",
+      },
+    });
+    expect(v2.operations.backgroundRemoval?.graphicsMatteMode).toBe(
+      "backgroundUnmixV2",
+    );
+
+    const v1 = buildImagePipeline({
+      ...validPipelineInput(),
+      backgroundRemoval: {
+        engineId: "graphics-text",
+        strength: 50,
+        graphicsBackgroundPolicy: "edgeConnected",
+        graphicsMatteMode: "backgroundUnmixV1",
+      },
+    });
+    expect(v1.operations.backgroundRemoval?.graphicsMatteMode).toBe(
+      "backgroundUnmixV1",
+    );
+
+    const historical = buildImagePipeline({
+      ...validPipelineInput(),
+      backgroundRemoval: {
+        engineId: "graphics-text",
+        strength: 50,
+      },
+    });
+    expect(historical.operations.backgroundRemoval?.graphicsMatteMode).toBe(
+      "legacyDistance",
+    );
+
+    expect(() =>
+      buildImagePipeline({
+        ...validPipelineInput(),
+        backgroundRemoval: {
+          engineId: "graphics-text",
+          strength: 50,
+          graphicsBackgroundPolicy: "automatic" as "edgeConnected",
+        },
+      }),
+    ).toThrow(/graphics background policy/i);
+
+    expect(() =>
+      buildImagePipeline({
+        ...validPipelineInput(),
+        backgroundRemoval: {
+          engineId: "graphics-text",
+          strength: 50,
+          graphicsMatteMode: "futureGuess" as "backgroundUnmixV2",
+        },
+      }),
+    ).toThrow(/graphics matte mode/i);
+
+    expect(() =>
+      buildImagePipeline({
+        ...validPipelineInput(),
+        backgroundRemoval: {
+          engineId: "u2netp",
+          strength: 50,
+          graphicsMatteMode: "backgroundUnmixV2",
+        },
+      }),
+    ).toThrow(/requires Graphics & Text/i);
   });
 
   it("supports a model-free conversion with resize and explicit persistence", () => {
@@ -87,6 +181,7 @@ describe("schema-v2 image pipeline", () => {
           kind: "resize",
           options: { width: 1_920, height: 1_080, aspectPolicy: "fit" },
         },
+        composite: null,
       },
       encode: { format: "webp", metadata: "strip" },
       persistence: {
@@ -116,6 +211,38 @@ describe("schema-v2 image pipeline", () => {
       });
     },
   );
+
+  it("serializes explicit opaque saved backgrounds after the resize slot", () => {
+    const pipeline = buildImagePipeline({
+      ...validPipelineInput(),
+      composite: {
+        kind: "solid",
+        options: { color: { red: 7, green: 8, blue: 9 } },
+      },
+    });
+    expect(pipeline.operations.composite).toEqual({
+      kind: "solid",
+      options: { color: { red: 7, green: 8, blue: 9 } },
+    });
+  });
+
+  it("rejects unsafe custom background paths and invalid blur strengths", () => {
+    expect(() =>
+      buildImagePipeline({
+        ...validPipelineInput(),
+        composite: {
+          kind: "image",
+          options: { path: "relative.png", fit: "cover" },
+        },
+      }),
+    ).toThrow(/absolute path/i);
+    expect(() =>
+      buildImagePipeline({
+        ...validPipelineInput(),
+        composite: { kind: "blurredSource", options: { radius: 65 } },
+      }),
+    ).toThrow(/1 through 64/i);
+  });
 
   it.each<[string, EncodeStageV2]>([
     ["PNG fast", { format: "png", compression: "fast", metadata: "strip" }],

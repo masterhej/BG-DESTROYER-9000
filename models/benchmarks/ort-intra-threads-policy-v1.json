@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "policyId": "ort-intra-threads-policy-v1",
+  "definedHost": {
+    "hostId": "linux-x64-8-core-16gib-v1",
+    "maximumPeakRssBytes": 3221225472
+  },
+  "candidates": [
+    {
+      "intraThreads": 1,
+      "peakRssBytes": 1160454144,
+      "medianLatencyMs": 1026
+    },
+    {
+      "intraThreads": 2,
+      "peakRssBytes": 1160454144,
+      "medianLatencyMs": 770
+    },
+    {
+      "intraThreads": 4,
+      "peakRssBytes": 1160454144,
+      "medianLatencyMs": 644
+    },
+    {
+      "intraThreads": 8,
+      "peakRssBytes": 1164263424,
+      "medianLatencyMs": 630
+    }
+  ],
+  "recommendedIntraThreads": 8
+}

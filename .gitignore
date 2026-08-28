@@ -1,6 +1,9 @@
 /target/
 node_modules/
+.pnpm-store/
 /dist/
+/.cache/release-tools/
+**/*.cdx.json
 /apps/desktop/dist/
 /apps/desktop/src-tauri/gen/
 /.idea/
@@ -41,3 +44,6 @@ tools/codec-probes/**/target/
 # prevent an accidental local staging directory from being committed.
 quality/golden/**/cache/
 quality/golden/**/media/
+
+# Private user-supplied regression artwork; never commit.
+/badges/

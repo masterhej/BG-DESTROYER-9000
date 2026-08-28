@@ -6,9 +6,15 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+mod batch;
 mod pipeline;
+mod semver;
+mod update_manifest;
 
+pub use batch::*;
 pub use pipeline::*;
+pub use semver::*;
+pub use update_manifest::*;
 
 pub const DEFAULT_OUTPUT_SUFFIX: &str = "_no_bg";
 pub const DEFAULT_ENGINE_ID: &str = "u2netp";
@@ -62,6 +68,12 @@ pub enum CoreError {
         "resize dimensions must be non-zero, no larger than {max_side} per side, and no larger than {max_pixels} total pixels"
     )]
     InvalidResizeDimensions { max_side: u32, max_pixels: u64 },
+    #[error("blurred-source background radius must be between {minimum} and {maximum}")]
+    InvalidCompositeBlurRadius { minimum: u8, maximum: u8 },
+    #[error(
+        "custom background image path must be an absolute path without parent-directory traversal"
+    )]
+    InvalidCompositeImagePath,
     #[error("output directory must not be empty")]
     InvalidOutputDirectory,
     #[error("output directory must not contain parent-directory (`..`) traversal")]
@@ -202,6 +214,7 @@ pub enum JobStage {
     Inference,
     Postprocessing,
     Resizing,
+    Compositing,
     Encoding,
     Persisting,
 }

@@ -222,16 +222,131 @@ converted back to sRGB. Fully transparent samples are canonical transparent blac
 Intermediate fill dimensions and an estimated 1,500,000,000-byte working-set ceiling
 are validated before allocation.
 
-For a removed image, source RGBA is resized with source alpha, while source-alpha
-and removal-alpha planes are resized separately with the non-negative Triangle
-filter. Final alpha is the minimum of the resized removal mask, resized source-alpha
-plane, and resized source-image alpha. Consequently removal strength changes only
-cutout alpha, never its straight RGB, and output alpha cannot exceed source alpha.
+For an AI or legacy Graphics removal, source RGBA is resized with source alpha. A
+`backgroundUnmixV1` or `backgroundUnmixV2` Graphics result instead resizes its cleaned render RGB against a
+separate, strength-independent color-support alpha so a hidden fitted-background
+color cannot bleed back into the antialiased edge. Source-alpha and removal-alpha
+planes are resized separately with the non-negative Triangle filter. Final alpha is
+the minimum of the resized removal mask, resized source-alpha plane, and resized
+render-image alpha. Consequently removal strength changes only cutout alpha, its
+render RGB stays byte-identical across strengths, and output alpha cannot exceed
+source alpha. The aggregate 1,500,000,000-byte resize gate accounts for the optional
+extra source-sized color-support plane.
 AI strength 50 is byte-identical to the model mask; 0 multiplies non-endpoint
 foreground odds by 9 and 100 divides them by 9, while exact zero and one remain
 exact. The Graphics & Text method instead widens its accepted background-color
-distance as strength rises. These invariants survive resize. Transparent outputs
-retain straight alpha; JPEG is the explicit exception because it has no alpha:
+distance as strength rises. It has two orthogonal schema-v2 contracts. The
+`graphicsBackgroundPolicy` is `allMatching` or `edgeConnected`; `allMatching` is
+the historical connectivity default when an older snapshot omits that field, while
+the desktop defaults new jobs to `edgeConnected`. The `graphicsMatteMode` is
+`legacyDistance`, `backgroundUnmixV1`, or `backgroundUnmixV2`; a missing field retains exact legacy
+distance-only alpha and source RGB, while new desktop Graphics jobs explicitly emit
+`backgroundUnmixV2`. Schema v1 and non-Graphics engines reject either clean mode.
+
+`backgroundUnmixV1` treats the fitted surface sample `B` and encoded pixel `P` as
+8-bit sRGB samples. When every robust corner estimate for a channel is at least 240,
+clean mode anchors that channel's fitted surface to 255; when every corner is at
+most 15, it anchors the channel to zero. A remaining fitted value in the last seven
+code values is also treated as its exact 0/255 endpoint during matte calculation.
+These clean-mode-only rules keep tiny surface-fit excursions from becoming false
+foreground; they do not alter `legacyDistance`. Each channel contributes `(B-P)/B` when `P <= B`, or
+`(P-B)/(255-B)` otherwise, with guarded zero denominators. The maximum channel
+contribution is matte `M`; `M >= 248/255` snaps to one. The existing weighted RGB
+distance smoothstep remains the strength-controlled noise gate `G`. An encoded mark
+whose three channels are all in the nearest 32-code endpoint band against a surface
+whose channels are all in the opposite endpoint band is also exact foreground; this
+keeps near-black/near-white solid artwork opaque and makes it a connectivity barrier
+instead of misclassifying its encoding noise as partial coverage. Final alpha is
+`round(sourceAlpha × M × G)`, never above source alpha. For `0 < M < 1`, removable
+edge RGB is reconstructed as `clamp((P - (1-M)B) / M)`; exact foreground, protected
+interiors, and hidden RGB under zero source alpha are left byte-for-byte unchanged.
+That reconstruction is independent of strength. Its separate color-support alpha is
+`round(sourceAlpha × M)` and is used for topology and alpha-safe RGB resampling.
+
+To prevent `G` from eroding one-pixel rules and small lettering, a sample with
+nonzero color support may restore final alpha from `round(sourceAlpha × M × G)` to
+`round(sourceAlpha × M)` only when one of its eight neighbors has normalized color
+support of at least 48/255. The current and supporting neighbor RGB deltas from
+their fitted backgrounds must have a positive dot product and squared cosine of at
+least 0.5. This rejects isolated fit noise and opposite-color fringes. It never
+creates alpha where `M` is zero, enlarges source geometry, changes the
+strength-independent cleaned RGB, or raises alpha above source alpha.
+
+`backgroundUnmixV2` starts from that exact V1 surface, matte, distance gate, and
+fine-line support, then constructs an explicitly one-sided solid-line result. A
+sample whose color-support alpha is at least half its source alpha is hardened to
+source alpha in both final and RGB-resampling planes; lower-coverage samples keep
+the strength-gated exterior feather. In protected mode, background-side components
+that are not frame-reachable are classified at a scale of
+`max(1, min(width,height)/512)`: components spanning at least two scale units in
+both dimensions and eight squared scale units in area are meaningful enclosed
+regions, made fully opaque and flattened to the fitted surface. Smaller components
+are raster pinholes, made fully opaque and filled from the average reconstructed
+foreground around their boundary. After hardening, exterior connectivity is
+recomputed in the same bounded map; any remaining partial alpha that cannot reach
+the frame is an inward fade and is hardened to source alpha. Thus transparency
+feathers only outward, never on both sides of a solid contour.
+
+V2 also detects a narrowly defined monochrome endpoint. Among samples with at least
+half color support, at least 96% must be neutral within 24 code values and point
+toward dark (`max(P)<=160` against `B>=224` in all channels) or light
+(`min(P)>=95` against `B<=31`). Only then are all non-protected reconstructed mark
+samples normalized to exact black or white, eliminating sparse colored/white raster
+noise in an otherwise monochrome line. A normal colored graphic does not meet that
+vote and retains its reconstructed color. V2 intentionally may change opaque mark
+RGB and protected background-side RGB under these rules; source alpha remains the
+upper bound and RGB under zero source alpha remains byte-exact. V1 is not routed
+through any V2 refinement, so saved V1 results remain reproducible.
+
+`backgroundUnmixV3` is the current desktop default for Graphics & Text and starts
+from the exact V1 surface, matte, strength gate, antialias support, and RGB
+reconstruction. It reuses V2's strict 96% endpoint vote. If that vote does not
+identify black-on-light or white-on-dark artwork, V3 returns the byte-exact V1
+source RGB, final alpha, and RGB-resampling alpha. This fail-closed fallback keeps
+colored graphics out of monochrome topology cleanup. Saved V1 and V2 pipelines
+continue to select their prior code paths and V2's synthetic output identity is
+locked by a whole-result SHA-256 regression.
+
+For a detected monochrome endpoint in `edgeConnected`, V3 flood-fills only the
+background half of color support (`2*support < sourceAlpha`) from the four-connected
+outer frame. It then retains one eight-connected, partially covered foreground-half
+ring beside that exterior region. Those two exterior classes keep the continuous V1
+alpha ramp; they are never subject to V2's global half-coverage cutoff. Remaining
+background-side components are protected interiors. At scale
+`s=max(1,min(width,height)/512)`, a component is a pinhole only when its core is at
+most `2*s^2`, its core width and height are each at most `2*s`, and the bounding
+envelope formed by its adjacent partial-support pixels also fits `2*s` by `2*s`.
+This last condition distinguishes a one-pixel raster defect from a tiny intentional
+dot with a wider antialias footprint. Pinholes become the detected foreground
+endpoint. Every larger protected region and one adjacent interior edge ring become
+opaque at source alpha, with straight RGB replaced by the encoded-sRGB coverage mix
+`round(F*M + B*(1-M))`. Thus inner black/white curves retain a smooth neutral RGB
+ramp without translucent inward bleed.
+
+All other non-exterior V3 partial samples are hardened to source alpha, after which
+exterior connectivity is recomputed and any remaining enclosed partial alpha is
+hardened. The source alpha ceiling and exact hidden RGB under zero source alpha are
+unchanged. With `allMatching`, there is no protected topology: V3 retains the V1
+alpha globally and applies endpoint RGB cleanup only when the strict vote succeeds.
+The private badge regression fixes the Premium Audio circle at its source pixel
+scale: its four antialiased marker dots remain, its interior has no partial-alpha
+fade, and its exterior curve retains at least eight distinct alpha levels.
+
+For V1 and V2 `edgeConnected`, the implementation flood-fills four-connected attenuated
+color-support pixels from the outer image frame and restores source alpha/RGB and
+color-support alpha everywhere that cannot be reached without crossing fully
+retained artwork. In `allMatching`, the same clean matte is applied globally, so
+enclosed matching background is intentionally removable while outer antialias RGB
+is still unmixed.
+This preserves background-colored lettering and fills enclosed by contrasting
+artwork while still removing the exterior flat/gradient background. A gap through
+the foreground remains connected and removable by design. The connectivity pass
+uses a fallible one-byte-per-pixel map plus a bounded frontier under a 256 MiB
+scratch ceiling; exhaustion is a typed per-file failure. AI and legacy Graphics
+retain source RGB exactly; clean Graphics changes RGB only under its selected
+versioned contract. A blurred-source composite always uses the untouched oriented
+source rather than cleaned render RGB. These invariants survive resize. Transparent
+outputs retain straight alpha; JPEG is the explicit exception because it has no alpha:
 foreground and chosen matte sRGB samples are converted to linear light, composited
 there, converted back to sRGB, and encoded opaque, so its final RGB properly reflects
 the selected removal alpha.
@@ -964,14 +1079,14 @@ Intel macOS needs explicit ownership:
 - ONNX Runtime stopped publishing macOS x86_64 packages after 1.24.0/1.24.1-era support changes; `ort` also removed automatic Intel binaries.
 - Rust still provides the target as Tier 2 with host tools.
 - GitHub's `macos-15-intel` is the last hosted Intel image and is time-limited.
-- Build ORT 1.28 from the pinned source commit, statically link it, sign/test the result, remain CPU-only, and establish a self-hosted runner before hosted retirement.
+- Build ORT 1.28 from the pinned source commit, statically link it, sign/test the result, remain CPU-only, and establish a self-hosted runner before hosted retirement. See `docs/intel-mac-release-runner.md`.
 
 References: ONNX Runtime [releases](https://github.com/microsoft/onnxruntime/releases), `ort` [releases](https://github.com/pykeio/ort/releases), Rust [Apple target policy](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html), and GitHub [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 
 ## Packaging, licensing, and supply chain
 
 - Model download is the normal policy: smaller installers, clear first-use consent, easy model updates, and no accidental redistribution before license review. Offline-after-install is guaranteed once the model is verified. The store holds an OS advisory lock beside each model identity for the full verify/download/install transaction, so independent app processes serialize the same artifact rather than racing its cache. Interrupted bytes are retained only in a sibling partial file whose strict JSON sidecar binds schema, exact URL, SHA-256, expected size, and a strong ETag. Resume sends both `Range` and `If-Range`; a changed/missing/weak ETag, malformed range contract, stale sidecar, or wrong partial identity is discarded and restarts from byte zero. Every completed partial is synced, fully size/SHA-256 verified, and atomically installed without clobbering an existing artifact.
-- A separately labeled full-offline Windows installer may embed the WebView2 offline runtime; this substantially increases its size. Do not silently make every installer large.
+- A separately labeled full-offline Windows installer may embed the WebView2 offline runtime; this substantially increases its size. Do not silently make every installer large. See `docs/webview2-policy.md` for the default online-bootstrapper versus labeled offline installer split and clean-VM verification checklist.
 - AppImage improves Linux portability but adds substantial runtime bytes; retain `.deb` as the lean primary artifact.
 - Treat the repository root build launcher—not a direct Tauri CLI invocation—as the supported package boundary. It applies the explicit Linux `NO_STRIP=1` policy needed by linuxdeploy's older bundled `strip`; Cargo's release profile remains responsible for stripping the executable. The same policy belongs in native-package CI and release jobs so local and hosted builds do not diverge.
 - Pin toolchains, packages, model revisions/hashes, and CI actions. Commit both lockfiles.

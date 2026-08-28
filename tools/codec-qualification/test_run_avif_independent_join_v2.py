@@ -101,7 +101,8 @@ header[0:8]=b"BGDLGJ01"; header[8:10]=(1).to_bytes(2,"big")
 header[12:16]=(2).to_bytes(4,"big"); header[16:20]=(2).to_bytes(4,"big"); header[20:24]=(100).to_bytes(4,"big",signed=True)
 header[24:32]=len(rgba).to_bytes(8,"big")
 header[32:64]=hashlib.sha256(candidate).digest()
-for offset in range(64,352,32): header[offset:offset+32]=b"\\x01"*32
+for index, offset in enumerate(range(64,352,32)):
+    header[offset:offset+32]=hashlib.sha256(bytes([index])).digest()
 header[160:192]=hashlib.sha256(rgba).digest()
 header[192:224]=hashlib.sha256(bytes([0,64,128,255])).digest()
 for offset in (352,356,360,364): header[offset:offset+4]=(64).to_bytes(4,"big")

@@ -20,6 +20,7 @@ bg-inference = { path = "../../../crates/bg-inference" }
 bg-io = { path = "../../../crates/bg-io" }
 bg-pipeline = { path = "../../../crates/bg-pipeline" }
 image.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.11.5", features = [] }
@@ -27,4 +28,8 @@ tauri-plugin-dialog = { version = "2.7.2", default-features = false, features = 
 tauri-plugin-opener = "2.5.4"
 tracing.workspace = true
 uuid.workspace = true
+notify.workspace = true
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55.0"

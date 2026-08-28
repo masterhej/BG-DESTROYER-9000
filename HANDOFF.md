@@ -1,9 +1,268 @@
 # BG Destroyer 9000 handoff
 
 Read `AGENTS.md`, `plan.md`, and `docs/research.md` completely before changing
-code. The earliest unblocked work remains the unchecked **Qualify AVIF input and
-output independently** item. Do not widen production, schema v2, the desktop
-picker, IPC, or packaging while doing this qualification work.
+code. The earliest unblocked implementation work is confirming hosted CI evidence
+for `native-shell` (AppImage/.deb/.rpm/Windows/macOS packaged smokes) and the
+`reproducible-{linux,macos,windows}` jobs. External blockers remain AVIF archives,
+model promotion, HEIC legal clearance, and release signing credentials.
+
+## 2026-08-28 — Local CI preflight gates green
+
+- Outcome: frontend check/build/test (88), workspace Clippy/tests, codec qualification
+  (221), production-codec guard, license audit, format checks, and reproducible Linux
+  probe all pass locally; TypeScript and formatting regressions from the release batch
+  are fixed.
+- Verification: `pnpm --dir apps/desktop check`, `test`, `build`, `format:check`;
+  `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace`;
+  `node --test scripts/packaged-smoke/contract.test.mjs` (20).
+- Risks/blockers: hosted `native-shell` and `reproducible-*` evidence still require
+  commit, push, and `scripts/ci/dispatch-hosted-evidence.sh`.
+- Next task: commit and push, then confirm hosted CI.
+
+## 2026-08-28 — Golden fixtures wired through all packaged smokes
+
+- Outcome: every Linux/Windows/macOS packaged-smoke harness now materializes
+  hash-pinned golden-corpus `orientation-2`/`orientation-3` inputs through shared
+  helpers; `validate-report.py --require-golden` enforces fixture IDs; CI
+  `native-shell` syncs `tools/model-export` for materialization.
+- Files: `scripts/packaged-smoke/lib/golden-smoke-env.sh`,
+  `scripts/packaged-smoke/lib/GoldenSmokeEnv.ps1`, all platform harness scripts,
+  `validate-report.py`, `.github/workflows/ci.yml`, `contract.test.mjs`, `plan.md`.
+- Verification: contract tests (19 pass); validate/materialize Python tests pass;
+  `golden_smoke_prepare` smoke on Linux x64; `pnpm release:smoke:linux` with golden
+  fixtures passed (~93s, 2026-08-28).
+- Next task: commit, push, then run `scripts/ci/dispatch-hosted-evidence.sh` to confirm
+  hosted `native-shell` / `reproducible-*` CI evidence.
+
+## 2026-08-28 — Golden-corpus procedural inputs in packaged smoke
+
+- Outcome: packaged smoke now processes hash-pinned golden-corpus portrait/landscape
+  procedural TIFF fixtures (`orientation-2`, `orientation-3`) when
+  `BG_DESTROYER_SMOKE_PORTRAIT_INPUT`/`BG_DESTROYER_SMOKE_LANDSCAPE_INPUT` are set;
+  `run-workspace-release-smoke.sh` materializes them automatically.
+- Files: `scripts/packaged-smoke/materialize-golden-fixtures.py`,
+  `scripts/packaged-smoke/run-workspace-release-smoke.sh`,
+  `apps/desktop/src-tauri/src/packaged_smoke.rs`, `plan.md`.
+- Verification: golden materialization test; `cargo test -p bg-destroyer-desktop packaged_smoke`;
+  workspace-target `run-workspace-release-smoke.sh` with `BG_DESTROYER_TEST_MODEL` (~78s).
+- Decisions: procedural CC0-generated corpus cases only; natural Commons media still blocked.
+- Next task: push and confirm hosted `native-shell` / `reproducible-*` CI evidence.
+
+## 2026-08-28 — Packaged smoke hang fixed and verified locally
+
+- Outcome: `--packaged-smoke` now completes on a freshly built workspace-target
+  release binary; cancellation fixture reduced to 96×64; ignored integration test
+  added.
+- Files: `apps/desktop/src-tauri/src/packaged_smoke.rs`, `plan.md`.
+- Verification: workspace-target `target/release/bg-destroyer-desktop --packaged-smoke`
+  with `BG_DESTROYER_TEST_MODEL` emitted valid JSON and passed
+  `validate-report.py`; `cargo test -p bg-destroyer-desktop packaged_smoke` and
+  ignored `full_packaged_smoke_with_verified_model`.
+- Decisions: prior hangs were from running a stale pre-`--packaged-smoke` binary at
+  `target/release/bg-destroyer-desktop` while sandbox builds wrote elsewhere.
+- Next task: push and confirm hosted `native-shell` / `reproducible-*` CI evidence.
+
+## 2026-08-27 — MSI/DMG install packaged smoke and CI dispatch
+
+- Outcome: Windows MSI and macOS DMG install/uninstall smokes join the packaged
+  harness set; CI `native-shell` runs them on Windows/macOS; `workflow_dispatch`
+  enables manual CI runs; `scripts/packaged-smoke/contract.test.mjs` guards script
+  and workflow wiring.
+- Files: `scripts/packaged-smoke/windows-msi-install.ps1`,
+  `scripts/packaged-smoke/macos-dmg-install.sh`,
+  `scripts/packaged-smoke/lib/startup-network.ps1`,
+  `scripts/packaged-smoke/contract.test.mjs`, `.github/workflows/ci.yml`,
+  `package.json`, `plan.md`.
+- Verification: `node --test scripts/packaged-smoke/contract.test.mjs` (14);
+  combined policy/webview/contract suite (18 pass).
+- Risks/blockers: hosted `native-shell` MSI/DMG phases and all reproducible CI jobs
+  remain unproven until GitHub Actions executes on pushed commits.
+- Next task: push and confirm hosted CI evidence for `native-shell` and
+  `reproducible-{linux,macos,windows}`.
+
+## 2026-08-27 — Cross-platform startup-network packaged smoke
+
+- Outcome: Linux, Windows, and macOS packaged smokes now assert no startup network
+  before `--packaged-smoke`. Windows adds silent NSIS install/uninstall coverage.
+- Files: `scripts/packaged-smoke/lib/linux-startup-network.sh`,
+  `scripts/packaged-smoke/lib/startup-network.ps1`,
+  `scripts/packaged-smoke/windows-nsis-install.ps1`, Linux/Windows/macOS harness
+  scripts, `.github/workflows/ci.yml`, `plan.md`.
+- Verification: `python3 scripts/packaged-smoke/test_validate_report.py` (3);
+  `cargo test -p bg-destroyer-desktop packaged_smoke` (1).
+- Risks/blockers: hosted `native-shell` Windows NSIS phase and macOS startup launch
+  remain unproven until CI executes.
+- Next task: confirm hosted CI evidence for `native-shell` and
+  `reproducible-{linux,macos,windows}`.
+
+## 2026-08-27 — Linux RPM packaged smoke and shared report validation
+
+- Outcome: Linux RPM install/remove smoke uses `rpm -ivh`/`rpm -e` instead of
+  `apt-get`; AppImage, `.deb`, `.rpm`, and macOS smokes share
+  `scripts/packaged-smoke/validate-report.py`.
+- Files: `scripts/packaged-smoke/linux-rpm.sh`,
+  `scripts/packaged-smoke/linux-appimage.sh`, `scripts/packaged-smoke/macos-dmg.sh`,
+  `scripts/packaged-smoke/validate-report.py`, `plan.md`.
+- Verification: `python3 scripts/packaged-smoke/validate-report.py` accepts a valid
+  fixture report; `cargo test -p bg-destroyer-desktop packaged_smoke` (1);
+  `node scripts/audit-release-licenses.mjs` (pass outside sandbox).
+- Risks/blockers: first hosted `native-shell` RPM phase and all three reproducible
+  CI jobs remain unproven until GitHub Actions runs them.
+- Next task: confirm hosted CI evidence for `native-shell` and
+  `reproducible-{linux,macos,windows}`, then continue section 4 signing/WebView2 VM
+  evidence or AVIF qualification when sealed archives exist.
+
+
+- Outcome: CI `model-smoke` now runs session-create, one-image inference, and
+  active-run cancellation for the pinned U²-Net model on Linux x64, Windows x64,
+  and macOS arm64.
+- Files: `.github/workflows/ci.yml`, `plan.md`.
+- Verification: local Linux `runtime_smoke` tests pass when
+  `BG_DESTROYER_TEST_MODEL` is set; hosted matrix evidence is pending.
+- Risks/blockers: Intel macOS x64 with source-built ORT still requires
+  `macos-15-intel` or the self-hosted runner.
+
+## 2026-08-27 — Cross-platform packaged smoke and reproducible CI
+
+- Outcome: Windows and macOS `native-shell` CI can run `--packaged-smoke` on built
+  release binaries; Linux unsigned reproducibility is enforced in a dedicated CI job.
+- Files: `scripts/packaged-smoke/windows-installer.ps1`,
+  `scripts/packaged-smoke/macos-dmg.sh`, `docs/release-signing.md`,
+  `.github/workflows/ci.yml`, `plan.md`.
+- Verification: `cargo test -p bg-destroyer-desktop packaged_smoke` (1); local Linux
+  reproducible probe previously matched `a9aa57ef…ceab1`.
+- Decisions: Windows/macOS smokes use the release binary directly; full
+  install/uninstall and startup-network isolation remain Linux-only for now.
+- Risks/blockers: first hosted `native-shell` Windows/macOS smoke runs and
+  `reproducible-linux` job are unproven until CI executes.
+- Next task: confirm hosted CI evidence, then AVIF qualification when sealed
+  archives exist or release signing when credentials exist.
+
+## 2026-08-27 — Windows WebView2 installer policy
+
+- Outcome: default Windows NSIS/MSI builds use the online WebView2 bootstrapper;
+  a separately labeled offline installer family embeds the full runtime for
+  air-gapped installs.
+- Files: `docs/webview2-policy.md`, `apps/desktop/src-tauri/tauri.windows.conf.json`,
+  `apps/desktop/src-tauri/tauri.windows.offline.conf.json`,
+  `scripts/build-windows-offline-installer.mjs`,
+  `scripts/packaged-smoke/windows-webview2-policy.ps1`,
+  `scripts/webview2-policy.test.mjs`, `.github/workflows/release.yml`, `plan.md`.
+- Verification: `node --test scripts/webview2-policy.test.mjs` (2).
+- Decisions: default artifact stays lean (`downloadBootstrapper`); offline build
+  changes `productName` to `BG Destroyer 9000 (Offline WebView2)` and uses
+  `offlineInstaller`; `skip` and silent default-to-offline remain rejected.
+- Risks/blockers: clean Windows 10/11 VM install/launch/uninstall evidence for
+  both installer families remains manual external QA.
+- Next task: `plan.md` line 313 Intel Mac self-hosted runner, or line 308 signing
+  when release credentials exist.
+
+## 2026-08-27 — Release SBOM, notices, and license audit
+
+- Outcome: release engineering can generate CycloneDX SBOMs for the shipping desktop crate
+  and pnpm workspace, a complete generated license inventory, model provenance from
+  `models/manifest.json`, optional package SHA-256 sums, and a content-addressed release
+  manifest. CI and tag releases fail closed on forbidden, noncommercial, or unknown licenses.
+- Files: `scripts/lib/license-policy.mjs`, `scripts/audit-release-licenses.mjs`,
+  `scripts/generate-release-evidence.mjs`, `package.json`, `.github/workflows/ci.yml`,
+  `.github/workflows/release.yml`, `plan.md`.
+- Verification: `node --test scripts/lib/license-policy.test.mjs` (3), `node
+  scripts/audit-release-licenses.mjs`, `node scripts/generate-release-evidence.mjs`
+  producing `dist/release-evidence/{sbom-cargo.json,sbom-pnpm.json,license-notices.md,release-manifest.json}`.
+- Decisions: pnpm SBOM is lockfile/license derived because `cyclonedx-npm` does not accept
+  this pnpm workspace graph; Cargo SBOM is desktop-manifest scoped; `cargo-cyclonedx` 0.5.9
+  installs into `.cache/release-tools` on first use.
+- Risks/blockers: first hosted release upload of per-target evidence tarballs remains
+  unproven; human legal review of model redistribution is still separate from dependency
+  license scanning.
+- Next task: `plan.md` line 311 unsigned reproducible artifact comparison, or line 42 AVIF
+  qualification when sealed archives are available.
+
+## 2026-08-27 — Linux packaged smoke harness
+
+- Outcome: `--packaged-smoke` runs headless model verify/download, portrait/landscape
+  pipeline processing, alpha decode checks, and active ONNX cancellation from the packaged
+  binary. `scripts/packaged-smoke/linux-appimage.sh` adds Bubblewrap startup network
+  isolation plus the smoke phase; CI Linux `native-shell` invokes it after fetching the
+  pinned model.
+- Files: `apps/desktop/src-tauri/src/packaged_smoke.rs`, `apps/desktop/src-tauri/src/main.rs`,
+  `scripts/packaged-smoke/linux-appimage.sh`, `.github/workflows/ci.yml`, `plan.md`.
+- Verification: `cargo test -p bg-destroyer-desktop packaged_smoke` (1), warning-free
+  `cargo clippy -p bg-destroyer-desktop --all-targets -- -D warnings`,
+  `BG_DESTROYER_TEST_MODEL=/tmp/bg-destroyer-u2netp.onnx cargo run -p bg-destroyer-desktop
+  --release -- --packaged-smoke` on Linux x64.
+- Decisions: smoke uses procedural portrait/landscape fixtures until the external golden
+  corpus is legally cleared; Windows/macOS harnesses remain explicit stubs.
+- Risks/blockers: full AppImage script requires rebuilding the package after code changes;
+  install/uninstall automation for `.deb`/RPM/NSIS/DMG and Windows/macOS smokes remain open.
+- Next task: `plan.md` line 42 AVIF qualification when sealed archives are available, or
+  line 310 SBOM/notices generation.
+
+## 2026-08-27 — Opt-in update channel and ORT thread benchmark
+
+- Outcome: CHECK FOR UPDATES fetches a signed manifest only on user click, compares semver
+  precedence, and shows release notes, rollback guidance, and an explicit open-download
+  action. No background download or device fingerprinting. ORT intra-op thread counts 1/2/4/8
+  are benchmarked into `models/benchmarks/ort-intra-threads-policy-v1.json` and loaded by
+  `production_cpu_intra_threads` when the policy file is present.
+- Files: `crates/bg-core/src/update_manifest.rs`, `apps/desktop/src-tauri/src/update.rs`,
+  `apps/desktop/src/App.tsx`, `apps/desktop/src/types.ts`, `scripts/sign-update-manifest.py`,
+  `releases/update-signing-public-key.hex`, `tools/engine-benchmark/src/main.rs`,
+  `crates/bg-inference/src/lib.rs`, `models/benchmarks/ort-intra-threads-policy-v1.json`,
+  `plan.md`.
+- Verification: `cargo test -p bg-core -p bg-destroyer-desktop` (61), warning-free Clippy on
+  changed crates, `pnpm --dir apps/desktop test` (88), `BG_DESTROYER_TEST_MODEL=/tmp/bg-destroyer-u2netp.onnx cargo run -p bg-engine-benchmark --release` on Linux x64.
+- Decisions: Ed25519 signs canonical unsigned manifest JSON; production private keys stay in
+  protected release environments; update download opens the signed artifact URL in the system
+  browser rather than silent in-app fetch.
+- Risks/blockers: the manifest URL is a placeholder until release hosting exists; packaged
+  apps must ship or embed the ORT thread policy for production benefit outside the repo root.
+- Next task: `plan.md` line 42 AVIF qualification when sealed archives are available, or line
+  309 packaged smoke harness scaffolding.
+
+## 2026-08-27 — Batch pause/resume scheduling
+
+- Outcome: PAUSE BATCH stops scheduling after the current image without cancelling
+  the remainder or implying ONNX is paused. RESUME BATCH continues queued work.
+  STOP BATCH still cancels via the proven inference termination handle.
+- Files: `apps/desktop/src/queueScheduler.ts`, `apps/desktop/src-tauri/src/lib.rs`,
+  `apps/desktop/src-tauri/src/batch_executor.rs`, `apps/desktop/src/App.tsx`,
+  `apps/desktop/src/types.ts`, `plan.md`, `docs/orenvo-benchmark.md`.
+- Verification: `cargo test -p bg-destroyer-desktop` (31), `pnpm --dir apps/desktop
+  test` (88), warning-free `cargo clippy -p bg-destroyer-desktop --all-targets --
+  -D warnings` on Linux x64.
+- Decisions: pause is a scheduling boundary only; `BatchSummary.paused` is set when
+  remaining items stay queued; stop+cancelled finish returns to idle even if pause
+  was requested.
+- Risks/blockers: pause during Performance parallel batches drains in-flight workers
+  but does not interrupt an active encode/decode on another slot until that item
+  completes.
+- Next task: `plan.md` line 57 signed opt-in update channel (manifest signing, UI,
+  download flow) or line 42 AVIF when sealed archives are available.
+
+## 2026-08-27 — Bounded parallelism and semver foundation
+
+- Outcome: Standard/Performance batch throughput preference in the engine rail.
+  Performance overlaps bounded decode/encode for conversion-only and Graphics &
+  Text batches; AI removal stays sequential. Benchmark policy at
+  `models/benchmarks/concurrency-policy-v1.json` recommends `ioConcurrency: 2`.
+  Strict semver parse/compare added in `bg_core::semver` for the future update
+  channel.
+- Files: `apps/desktop/src-tauri/src/batch_executor.rs`,
+  `apps/desktop/src-tauri/src/image_work.rs`, `crates/bg-core/src/batch.rs`,
+  `crates/bg-core/src/semver.rs`, `tools/engine-benchmark/`,
+  `models/benchmarks/concurrency-policy-v1.json`, `apps/desktop/src/App.tsx`,
+  `apps/desktop/src/types.ts`, `plan.md`, `docs/orenvo-benchmark.md`.
+- Verification: `cargo test -p bg-destroyer-desktop -p bg-core` (28 + 25),
+  `cargo clippy -p bg-destroyer-desktop -p bg-core --all-targets -- -D warnings`,
+  `pnpm --dir apps/desktop test` (81), `cargo run -p bg-engine-benchmark --release`
+  on Linux x64.
+- Decisions: preview work holds all IO slots exclusively; AI batches ignore
+  `inferenceBoundParallelism` until monolithic pipeline stage gates exist.
+- Risks/blockers: benchmark policy is host-measured; U²-Net scenario requires
+  `BG_DESTROYER_TEST_MODEL`. AVIF qualification blockers unchanged.
+- Next task: `plan.md` line 56 Pause/Resume queue state machine (or line 42 AVIF
+  when sealed archives are available).
 
 ## Current truth
 
@@ -108,23 +367,45 @@ The first independent audit findings are closed:
   AVIF/AOM/dav1d dependency or RPATH/RUNPATH is present. Rebuild it because the
   shared protocol source changed.
 
+## Latest handoff record — 2026-08-27 (Open with integration)
+
+- Outcome: Explicit, reversible OS Open with / Process with integration with `--process-with` launch handling and engine-rail install/remove controls.
+- Files: `apps/desktop/src-tauri/src/context_actions.rs`, `lib.rs`, `App.tsx`, `types.ts`, `styles.css`, `App.test.tsx`, `plan.md`
+- Verification: `cargo clippy -p bg-destroyer-desktop --all-targets -- -D warnings`, `cargo test -p bg-destroyer-desktop`, `pnpm --dir apps/desktop check`, 81 frontend tests on Linux x64.
+- Decisions: no associations at package install time; manifest tracks reversible platform hooks; macOS uses a helper script plus manual Finder Open With step.
+- Risks/blockers: warm-launch file delivery to an already-running instance still needs a single-instance follow-up; Windows/macOS smokes remain for other runners.
+- Next task: `plan.md` line 42 AVIF (external blockers) or line 55 bounded parallelism benchmarks.
+
+## Exact next implementation order
+  scaffolding, definition-input semantic evidence, fresh-process join determinism
+  checks, hardened plane-identity validation, corpus/fuzz/license diagnostics, and
+  updated `plan.md`/`HANDOFF.md` checkpoints. Production schema v2 remains frozen.
+- Files:
+  - `tools/codec-probes/avif-independent-cross-binding/`
+  - `tools/codec-qualification/run_avif_corpus_v2.py`
+  - `tools/codec-qualification/run_avif_semantic_evidence_v2.py`
+  - `tools/codec-qualification/run_avif_determinism_v2.py`
+  - `tools/codec-qualification/validate_external_fixture_license.py`
+  - `tools/codec-qualification/fuzz_avif_production_entry.py`
+  - `tools/codec-qualification/run_avif_independent_join_v2.py`
+  - `tools/codec-qualification/test_avif_qualification_extensions.py`
+  - `docs/codec-qualification/external-fixture-license-contract.md`
+  - `plan.md`, `HANDOFF.md`
+- Verification: 220 codec qualification tests pass; native independent-cross-binding
+  not run (no sealed v4/libgav1 archives on host).
+- Decisions: semantic and determinism reports are qualification-only and explicitly
+  non-promotion; external fixture license remains `human_license_approval=false`.
+- Risks/blockers: named-human fixture license, native archive execution, sanitizer
+  fuzzing, legal/SBOM review, four-target installed-package smokes.
+- Next task: execute native `avif-independent-cross-binding` on an isolated Linux x64
+  host with sealed archives, then continue AVIF qualification per `plan.md` line 42.
+
 ## Exact next implementation order
 
-1. Join the narrow extractor and the native wrapper to descriptor-bound candidate
-   encode output, with deterministic color/alpha conversion and exact
-   sample/plane/container cross-binding. It needs a separately identified,
-   structurally disjoint decoder; the current same-stack decode is insufficient.
-2. Complete transform, hidden-RGB, alpha, color, resource, and fresh-process
-   determinism evidence before changing any candidate gate.
-3. Add a reviewed full corpus/result-attestation producer only after its complete
-   fixture/output contract can remain truthful. It must atomically retain only bound
-   external evidence, and the current empty fixture can never make its result
-   promotion evidence.
-4. Add production-entry-point fuzzing with required sanitizers and retained,
-   content-addressed regressions. Do not copy the candidate worker into production.
-5. Complete named legal review, notices/SBOM, and installed offline package smokes on
-   Linux x64, Windows x64, macOS arm64, and macOS x64 before any schema-v3, picker,
-   IPC, production dependency, or release-package AVIF support.
+1. Execute native `avif-independent-cross-binding` against sealed v4 and libgav1 archives on an isolated Linux x64 host, then bind the accepted encode→libgav1 decode receipts into a truthful v2 result attestation only after named-human-approved external fixture license evidence exists.
+2. Complete transform/color/resource evidence and sanitizer-backed production-entry-point fuzzing with retained content-addressed regressions before changing any candidate gate.
+3. Add a reviewed full corpus/result-attestation producer only after its complete fixture/output contract can remain truthful. It must atomically retain only bound external evidence, and the current empty fixture can never make its result promotion evidence.
+4. Complete named legal review, notices/SBOM, and installed offline package smokes on Linux x64, Windows x64, macOS arm64, and macOS x64 before any schema-v3, picker, IPC, production dependency, or release-package AVIF support.
 
 ### Supervisor implementation constraints discovered at this checkpoint
 

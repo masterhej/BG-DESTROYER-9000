@@ -31,7 +31,7 @@ describe("conversion helpers", () => {
     expect(
       describeSavedOutput({
         schemaVersion: 2,
-        operations: { backgroundRemoval: null, size: null },
+        operations: { backgroundRemoval: null, size: null, composite: null },
         encode: {
           format: "jpeg",
           quality: 88,
@@ -45,5 +45,24 @@ describe("conversion helpers", () => {
         },
       }),
     ).toContain("explicitly flattened over #ffffff at quality 88");
+    expect(
+      describeSavedOutput({
+        schemaVersion: 2,
+        operations: {
+          backgroundRemoval: null,
+          size: null,
+          composite: {
+            kind: "blurredSource",
+            options: { radius: 18 },
+          },
+        },
+        encode: { format: "png", compression: "balanced", metadata: "strip" },
+        persistence: {
+          location: { kind: "alongsideInput" },
+          naming: { kind: "sourceStemWithSuffix", suffix: "_out" },
+          collision: "rename",
+        },
+      }),
+    ).toContain("opaque blurred source");
   });
 });

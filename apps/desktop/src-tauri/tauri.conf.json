@@ -14,9 +14,9 @@
       {
         "title": "BG Destroyer 9000",
         "width": 1240,
-        "height": 800,
+        "height": 860,
         "minWidth": 1020,
-        "minHeight": 720,
+        "minHeight": 780,
         "resizable": true,
         "fullscreen": false,
         "dragDropEnabled": true

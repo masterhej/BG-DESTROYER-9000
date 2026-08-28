@@ -88,6 +88,9 @@ def _validate_join_output(handle: BinaryIO, *, candidate_response_sha256: bytes)
         raise common.CodecV2Error("independent decoder result geometry is invalid")
     if header[32:64] != candidate_response_sha256:
         raise common.CodecV2Error("independent decoder result is not bound to this candidate response")
+    plane_hashes = [header[offset : offset + 32] for offset in range(64, 352, 32)]
+    if len({bytes(digest) for digest in plane_hashes}) != len(plane_hashes):
+        raise common.CodecV2Error("independent decoder result plane identities are not distinct")
     for offset in range(64, 352, 32):
         if header[offset : offset + 32] == b"\0" * 32:
             raise common.CodecV2Error("independent decoder result contains an empty identity")
@@ -98,7 +101,8 @@ def _validate_join_output(handle: BinaryIO, *, candidate_response_sha256: bytes)
         (364, 100_663_296),
     ):
         stride = _u32(header, offset)
-        if stride < width or stride > maximum:
+        minimum_stride = width if offset != 364 else 1
+        if stride < minimum_stride or stride > maximum:
             raise common.CodecV2Error("independent decoder result stride is invalid")
     rgba_hasher = hashlib.sha256()
     alpha_hasher = hashlib.sha256()

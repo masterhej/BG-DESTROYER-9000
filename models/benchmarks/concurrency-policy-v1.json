@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "policyId": "bgd-batch-concurrency-v1",
+  "definedHost": {
+    "hostId": "linux-x64-8-core-16gib-v1",
+    "maximumPeakRssBytes": 3221225472
+  },
+  "scenarios": [
+    {
+      "id": "conversion-only-1920x1080",
+      "peakRssBytes": 49041408,
+      "medianLatencyMs": 144,
+      "notes": "Measured by tools/engine-benchmark on this host."
+    },
+    {
+      "id": "graphics-text-1920x1080",
+      "peakRssBytes": 55300096,
+      "medianLatencyMs": 810,
+      "notes": "Measured by tools/engine-benchmark on this host."
+    },
+    {
+      "id": "u2net-portable-1920x1080",
+      "peakRssBytes": 1160454144,
+      "medianLatencyMs": 644,
+      "notes": "Measured with BG_DESTROYER_TEST_MODEL on this host."
+    }
+  ],
+  "recommended": {
+    "ioConcurrency": 2,
+    "inferenceConcurrency": 1,
+    "inferenceBoundParallelism": false
+  }
+}

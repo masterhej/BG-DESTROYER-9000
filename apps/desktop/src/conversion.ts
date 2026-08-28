@@ -64,6 +64,17 @@ export function outputFormatLabel(format: OutputFormat | "transparentPng") {
 }
 
 export function describeSavedOutput(pipeline: ImagePipeline): string {
+  const composite =
+    "composite" in pipeline.operations ? pipeline.operations.composite : null;
+  if (composite) {
+    const description =
+      composite.kind === "solid"
+        ? `solid ${rgbToHex(composite.options.color)}`
+        : composite.kind === "blurredSource"
+          ? `blurred source (strength ${composite.options.radius})`
+          : `custom image (${composite.options.fit})`;
+    return `Saved output uses an opaque ${description} background before ${outputFormatLabel(pipeline.encode.format)} encoding. Inspector backgrounds are view-only.`;
+  }
   const encode = pipeline.encode;
   if (encode.format === "jpeg") {
     return `Saved JPEG is explicitly flattened over ${rgbToHex(encode.background)} at quality ${encode.quality}. Preview background buttons do not change it.`;

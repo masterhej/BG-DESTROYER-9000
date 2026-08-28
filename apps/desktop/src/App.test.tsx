@@ -2,13 +2,18 @@ import { isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RemovalEngineCatalog } from "./types";
+import type {
+  ImagePipelineV2,
+  RemovalEngineCatalog,
+  WorkflowHistorySnapshot,
+} from "./types";
 
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn(),
   listen: vi.fn(() => Promise.resolve(vi.fn())),
   onDragDropEvent: vi.fn(() => Promise.resolve(vi.fn())),
   open: vi.fn(),
+  save: vi.fn(),
   openUrl: vi.fn(() => Promise.resolve()),
   revealItemInDir: vi.fn(() => Promise.resolve()),
 }));
@@ -162,7 +167,10 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: tauri.listen }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: tauri.onDragDropEvent }),
 }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: tauri.open }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: tauri.open,
+  save: tauri.save,
+}));
 vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: tauri.openUrl,
   revealItemInDir: tauri.revealItemInDir,
@@ -210,6 +218,87 @@ const catalog: RemovalEngineCatalog = {
     },
   ],
 };
+
+const exactHistoryPipeline: ImagePipelineV2 = {
+  schemaVersion: 2,
+  operations: {
+    backgroundRemoval: {
+      engineId: "graphics-text",
+      strength: 63,
+      graphicsBackgroundPolicy: "edgeConnected",
+      graphicsMatteMode: "backgroundUnmixV1",
+    },
+    size: {
+      kind: "resize",
+      options: { width: 640, height: 480, aspectPolicy: "fit" },
+    },
+    composite: null,
+  },
+  encode: { format: "png", compression: "smallest", metadata: "strip" },
+  persistence: {
+    location: { kind: "alongsideInput" },
+    naming: {
+      kind: "sourceStemTemplate",
+      prefix: "proof_",
+      suffix: "_cutout",
+      sequence: { start: 7, padding: 3 },
+    },
+    collision: "rename",
+  },
+};
+
+function historySnapshot(): WorkflowHistorySnapshot {
+  return {
+    version: 1,
+    retentionDays: 30,
+    maximumRuns: 100,
+    maximumResults: 20_000,
+    documentBytes: 1_234,
+    runs: [
+      {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        startedAtUnixMs: 1_700_000_000_000,
+        finishedAtUnixMs: 1_700_000_001_000,
+        engine: {
+          kind: "graphicsMethod",
+          id: "graphics-text",
+          displayName: "Graphics & Text",
+          modelVersion: null,
+          modelSha256: null,
+          modelSizeBytes: null,
+        },
+        pipeline: exactHistoryPipeline,
+        results: [
+          {
+            requestId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            inputPath: "/inputs/history-source.png",
+            inputName: "history-source.png",
+            inputSizeBytes: 1_024,
+            state: "completed",
+            output: {
+              path: "/inputs/proof_history-source_cutout_007.png",
+              sizeBytes: 512,
+              width: 640,
+              height: 480,
+              format: "png",
+            },
+            outputSizeDelta: { kind: "smaller", bytes: 512 },
+            elapsedMs: 1_000,
+            error: null,
+          },
+        ],
+        completed: 1,
+        skipped: 0,
+        failed: 0,
+        cancelled: 0,
+        completedInputBytes: 1_024,
+        completedOutputBytes: 512,
+        generatedStorageBytes: 512,
+        outputSizeDelta: { kind: "smaller", bytes: 512 },
+      },
+    ],
+  };
+}
 
 function renderApp() {
   hooks.beginRender();
@@ -268,6 +357,7 @@ beforeEach(() => {
   hooks.reset();
   vi.clearAllMocks();
   tauri.open.mockResolvedValue("/inputs/sample.png");
+  tauri.save.mockResolvedValue("/exports/workflow-history.json");
   tauri.invoke.mockImplementation((command: string, payload?: unknown) => {
     if (command === "removal_engines") return Promise.resolve(catalog);
     if (command === "discover_paths") {
@@ -281,6 +371,61 @@ beforeEach(() => {
     }
     if (command === "image_thumbnail") {
       return Promise.reject(new Error("thumbnail omitted in component test"));
+    }
+    if (command === "load_workflow_history") {
+      return Promise.resolve({
+        version: 1,
+        retentionDays: 30,
+        maximumRuns: 100,
+        maximumResults: 20_000,
+        documentBytes: 0,
+        runs: [],
+      });
+    }
+    if (command === "load_watch_folders") {
+      return Promise.resolve({
+        version: 1,
+        paused: true,
+        autoProcess: false,
+        stabilityMs: 750,
+        roots: [],
+        quarantined: [],
+      });
+    }
+    if (command === "context_action_status") {
+      return Promise.resolve({
+        platform: "linux",
+        installed: false,
+        reversible: true,
+        executablePath: "/tmp/bg-destroyer",
+        detail: "Not installed",
+      });
+    }
+    if (command === "app_version") {
+      return Promise.resolve({
+        version: "0.1.0",
+        channel: "stable",
+        updatePolicy: "manual-opt-in",
+        manifestUrl: "https://example.invalid/stable-update-manifest.json",
+      });
+    }
+    if (command === "check_for_updates") {
+      return Promise.resolve({
+        status: "upToDate",
+        installedVersion: "0.1.0",
+        offeredVersion: "0.1.0",
+        channel: "stable",
+        releaseNotes: "Current release.",
+        rollbackGuidance: "Reinstall the previous signed package.",
+        artifactUrl: null,
+        artifactSha256: null,
+        artifactSizeBytes: null,
+        manifestUrl: "https://example.invalid/stable-update-manifest.json",
+        error: null,
+      });
+    }
+    if (command === "take_pending_launch_paths") {
+      return Promise.resolve([]);
     }
     if (command === "preview_outputs") {
       const requests = (payload as { requests?: Array<{ id: string }> })
@@ -309,6 +454,7 @@ beforeEach(() => {
         skipped: 0,
         failed: 0,
         cancelled: 0,
+        paused: false,
         completedInputBytes: 1_024,
         completedOutputBytes: 512,
         outputsByFormat: { png: 1 },
@@ -319,24 +465,86 @@ beforeEach(() => {
 });
 
 describe("App removal-engine contract", () => {
-  it("keeps the top-right panels mutually exclusive and lets their triggers close them", async () => {
+  it("applies exact-dimension templates and saves only path-free user presets", async () => {
+    tauri.invoke.mockImplementation((command: string, payload?: unknown) => {
+      if (command === "removal_engines") return Promise.resolve(catalog);
+      if (command === "load_user_presets") return Promise.resolve([]);
+      if (command === "save_user_preset") {
+        return Promise.resolve([(payload as { preset: unknown }).preset]);
+      }
+      return Promise.resolve(undefined);
+    });
     let tree = await loadCatalog();
     const outputTrigger = findElement(
       tree,
       (element) => element.props.className === "output-command",
     );
-    const controlsTrigger = findElement(tree, (element) =>
-      String(element.props.className).includes("controls-button"),
+    (outputTrigger.props.onClick as () => void)();
+    tree = renderApp();
+    const exactSquare = findElement(
+      tree,
+      (element) => textContent(element) === "SQUARE 1080",
+    );
+    (exactSquare.props.onClick as () => void)();
+    tree = renderApp();
+    expect(
+      findElement(tree, (element) => element.props.id === "resize-enabled")
+        .props.checked,
+    ).toBe(true);
+    expect(
+      allElements(tree).filter(
+        (element) => element.props["aria-label"] === "Output width in pixels",
+      )[0].props.value,
+    ).toBe("1080");
+
+    const name = findElement(
+      tree,
+      (element) => element.props["aria-label"] === "Preset name",
+    );
+    (name.props.onChange as (event: { target: { value: string } }) => void)({
+      target: { value: "Product square" },
+    });
+    tree = renderApp();
+    const save = findElement(
+      tree,
+      (element) => element.type === "button" && textContent(element) === "SAVE",
+    );
+    await (save.props.onClick as () => Promise<void>)();
+    await settleAsyncWork();
+    expect(tauri.invoke).toHaveBeenCalledWith(
+      "save_user_preset",
+      expect.objectContaining({
+        preset: expect.objectContaining({
+          name: "Product square",
+          settings: expect.objectContaining({
+            graphicsBackgroundPolicy: "edgeConnected",
+          }),
+        }),
+      }),
+    );
+    expect(tauri.invoke).toHaveBeenCalledWith(
+      "save_user_preset",
+      expect.objectContaining({
+        preset: expect.objectContaining({
+          settings: expect.not.objectContaining({
+            outputDirectory: expect.anything(),
+            backgroundImagePath: expect.anything(),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("keeps DESTROY controls in the workspace and lets Output Settings toggle", async () => {
+    let tree = await loadCatalog();
+    const outputTrigger = findElement(
+      tree,
+      (element) => element.props.className === "output-command",
     );
 
     expect(outputTrigger.props["aria-expanded"]).toBe(false);
-    expect(controlsTrigger.props["aria-expanded"]).toBe(false);
-    expect(controlsTrigger.props["aria-label"]).toBe(
-      "Open DESTROY controls: choose removal method and strength",
-    );
-    expect(textContent(controlsTrigger.props.children as ReactNode)).toContain(
-      "DESTROY",
-    );
+    expect(textContent(tree)).toContain("BG DESTROYER");
+    expect(textContent(tree)).toContain("CONTROL RAIL");
 
     (outputTrigger.props.onClick as () => void)();
     tree = renderApp();
@@ -346,11 +554,6 @@ describe("App removal-engine contract", () => {
         (element) => element.props.className === "output-command",
       ).props["aria-expanded"],
     ).toBe(true);
-    expect(
-      findElement(tree, (element) =>
-        String(element.props.className).includes("controls-button"),
-      ).props["aria-expanded"],
-    ).toBe(false);
     expect(
       findElement(tree, (element) => element.props.id === "output-controls")
         .props.hidden,
@@ -363,63 +566,6 @@ describe("App removal-engine contract", () => {
       ),
     ).toContain("output-open");
 
-    const openControls = findElement(tree, (element) =>
-      String(element.props.className).includes("controls-button"),
-    ).props.onClick as () => void;
-    openControls();
-    tree = renderApp();
-    expect(
-      findElement(
-        tree,
-        (element) => element.props.className === "output-command",
-      ).props["aria-expanded"],
-    ).toBe(false);
-    expect(
-      findElement(tree, (element) =>
-        String(element.props.className).includes("controls-button"),
-      ).props["aria-expanded"],
-    ).toBe(true);
-    expect(
-      findElement(tree, (element) =>
-        String(element.props.className).includes("controls-button"),
-      ).props["aria-label"],
-    ).toBe("Close DESTROY controls");
-    expect(
-      findElement(tree, (element) => element.props.id === "output-controls")
-        .props.hidden,
-    ).toBe(true);
-    expect(
-      String(
-        findElement(tree, (element) =>
-          String(element.props.className).includes("app-shell"),
-        ).props.className,
-      ),
-    ).not.toContain("output-open");
-    expect(
-      String(
-        findElement(tree, (element) =>
-          String(element.props.className).includes("app-shell"),
-        ).props.className,
-      ),
-    ).toContain("controls-open");
-
-    const closeControls = findElement(tree, (element) =>
-      String(element.props.className).includes("controls-button"),
-    ).props.onClick as () => void;
-    closeControls();
-    tree = renderApp();
-    expect(
-      findElement(tree, (element) =>
-        String(element.props.className).includes("controls-button"),
-      ).props["aria-expanded"],
-    ).toBe(false);
-
-    const openOutput = findElement(
-      tree,
-      (element) => element.props.className === "output-command",
-    ).props.onClick as () => void;
-    openOutput();
-    tree = renderApp();
     const closeOutput = findElement(
       tree,
       (element) => element.props.className === "output-command",
@@ -509,6 +655,78 @@ describe("App removal-engine contract", () => {
     expect(warningText).toContain("mistaken for background");
   });
 
+  it("defaults Graphics & Text to protected details and sends the explicit toggle", async () => {
+    let tree = await loadCatalog();
+    const selector = findElement(
+      tree,
+      (element) => element.props.id === "removal-engine",
+    );
+    (selector.props.onClick as () => void)();
+    tree = renderApp();
+    const graphicsOption = findElement(
+      tree,
+      (element) => element.props["data-engine-id"] === "graphics-text",
+    );
+    (graphicsOption.props.onClick as () => void)();
+    tree = renderApp();
+
+    const protect = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element) === "PROTECT ENCLOSED",
+    );
+    const removeAll = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element) === "REMOVE ALL",
+    );
+    expect(protect.props["aria-pressed"]).toBe(true);
+    expect(removeAll.props["aria-pressed"]).toBe(false);
+
+    (removeAll.props.onClick as () => void)();
+    tree = renderApp();
+    expect(
+      findElement(
+        tree,
+        (element) =>
+          element.type === "button" && textContent(element) === "REMOVE ALL",
+      ).props["aria-pressed"],
+    ).toBe(true);
+
+    const addImages = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element) === " Add images",
+    );
+    (addImages.props.onClick as () => void)();
+    await settleAsyncWork();
+    tree = renderApp();
+    const start = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element).includes("DESTROY BACKGROUNDS"),
+    );
+    (start.props.onClick as () => void)();
+    await settleAsyncWork();
+
+    const processCall = tauri.invoke.mock.calls
+      .filter(([command]) => command === "process_batch")
+      .at(-1);
+    expect(processCall?.[1]).toMatchObject({
+      pipeline: {
+        operations: {
+          backgroundRemoval: {
+            engineId: "graphics-text",
+            graphicsBackgroundPolicy: "allMatching",
+            graphicsMatteMode: "backgroundUnmixV3",
+          },
+        },
+      },
+    });
+  });
+
   it("passes both strength endpoints through the typed process_batch payload", async () => {
     let tree = await loadCatalog();
     const addImages = findElement(
@@ -561,6 +779,7 @@ describe("App removal-engine contract", () => {
     ).toEqual([0, 100]);
     for (const [, payload] of processCalls) {
       expect(payload).toMatchObject({
+        recordHistory: false,
         requests: [
           {
             inputPath: "/inputs/sample.png",
@@ -571,6 +790,7 @@ describe("App removal-engine contract", () => {
           operations: {
             backgroundRemoval: {
               engineId: catalog.defaultEngine,
+              graphicsMatteMode: "legacyDistance",
             },
             size: null,
           },
@@ -592,6 +812,226 @@ describe("App removal-engine contract", () => {
         },
       });
     }
+  });
+
+  it("records path-bearing workflow history only after explicit opt-in", async () => {
+    let tree = await loadCatalog();
+    const history = findElement(
+      tree,
+      (element) => element.props.className === "history-command",
+    );
+    (history.props.onClick as () => void)();
+    tree = renderApp();
+
+    const optIn = findElement(
+      tree,
+      (element) => element.props.id === "history-enabled",
+    );
+    expect(optIn.props.checked).toBe(false);
+    (optIn.props.onChange as (event: { target: { checked: boolean } }) => void)(
+      { target: { checked: true } },
+    );
+    tree = renderApp();
+    expect(
+      findElement(tree, (element) => element.props.id === "history-enabled")
+        .props.checked,
+    ).toBe(true);
+
+    const addImages = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element) === " Add images",
+    );
+    (addImages.props.onClick as () => void)();
+    await settleAsyncWork();
+    tree = renderApp();
+    const start = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element).includes("DESTROY BACKGROUNDS"),
+    );
+    (start.props.onClick as () => void)();
+    await settleAsyncWork();
+
+    const processCall = tauri.invoke.mock.calls
+      .filter(([command]) => command === "process_batch")
+      .at(-1);
+    expect(processCall?.[1]).toMatchObject({ recordHistory: true });
+  });
+
+  it("revalidates and repeats a retained run with its exact saved pipeline", async () => {
+    const snapshot = historySnapshot();
+    tauri.invoke.mockImplementation((command: string) => {
+      if (command === "removal_engines") return Promise.resolve(catalog);
+      if (command === "load_workflow_history") return Promise.resolve(snapshot);
+      if (command === "prepare_workflow_history_rerun") {
+        return Promise.resolve({
+          runId: snapshot.runs[0].id,
+          ready: true,
+          pipeline: exactHistoryPipeline,
+          candidates: [
+            {
+              path: "/inputs/history-source.png",
+              name: "history-source.png",
+              sizeBytes: 1_024,
+            },
+          ],
+          blockers: [],
+        });
+      }
+      if (command === "process_batch") {
+        return Promise.resolve({
+          completed: 1,
+          skipped: 0,
+          failed: 0,
+          cancelled: 0,
+          paused: false,
+          completedInputBytes: 1_024,
+          completedOutputBytes: 512,
+          outputsByFormat: { png: 1 },
+        });
+      }
+      if (command === "image_thumbnail") {
+        return Promise.reject(new Error("thumbnail omitted in component test"));
+      }
+      return Promise.resolve(undefined);
+    });
+
+    let tree = await loadCatalog();
+    const history = findElement(
+      tree,
+      (element) => element.props.className === "history-command",
+    );
+    (history.props.onClick as () => void)();
+    tree = renderApp();
+    const rerun = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element).includes("RE-RUN EXACT"),
+    );
+    (rerun.props.onClick as () => void)();
+    await settleAsyncWork();
+
+    expect(tauri.invoke).toHaveBeenCalledWith(
+      "prepare_workflow_history_rerun",
+      { id: snapshot.runs[0].id },
+    );
+    const processCall = tauri.invoke.mock.calls
+      .filter(([command]) => command === "process_batch")
+      .at(-1);
+    expect(processCall?.[1]).toEqual({
+      requests: [
+        expect.objectContaining({ inputPath: "/inputs/history-source.png" }),
+      ],
+      pipeline: exactHistoryPipeline,
+      recordHistory: false,
+    });
+  });
+
+  it("does not start a partial history re-run when Rust reports blockers", async () => {
+    const snapshot = historySnapshot();
+    tauri.invoke.mockImplementation((command: string) => {
+      if (command === "removal_engines") return Promise.resolve(catalog);
+      if (command === "load_workflow_history") return Promise.resolve(snapshot);
+      if (command === "prepare_workflow_history_rerun") {
+        return Promise.resolve({
+          runId: snapshot.runs[0].id,
+          ready: false,
+          pipeline: exactHistoryPipeline,
+          candidates: [],
+          blockers: [
+            {
+              kind: "missingInput",
+              path: "/inputs/history-source.png",
+              message: "input is missing: /inputs/history-source.png",
+            },
+          ],
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    let tree = await loadCatalog();
+    const history = findElement(
+      tree,
+      (element) => element.props.className === "history-command",
+    );
+    (history.props.onClick as () => void)();
+    tree = renderApp();
+    const rerun = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element).includes("RE-RUN EXACT"),
+    );
+    (rerun.props.onClick as () => void)();
+    await settleAsyncWork();
+    tree = renderApp();
+
+    expect(textContent(tree)).toContain(
+      "input is missing: /inputs/history-source.png",
+    );
+    expect(
+      tauri.invoke.mock.calls.some(([command]) => command === "process_batch"),
+    ).toBe(false);
+  });
+
+  it("uses the native save dialog and confirms destructive history clearing", async () => {
+    const snapshot = historySnapshot();
+    tauri.invoke.mockImplementation((command: string) => {
+      if (command === "removal_engines") return Promise.resolve(catalog);
+      if (command === "load_workflow_history") return Promise.resolve(snapshot);
+      if (command === "clear_workflow_history") {
+        return Promise.resolve({ ...snapshot, documentBytes: 0, runs: [] });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    let tree = await loadCatalog();
+    const history = findElement(
+      tree,
+      (element) => element.props.className === "history-command",
+    );
+    (history.props.onClick as () => void)();
+    tree = renderApp();
+
+    const exportButton = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element).includes("EXPORT JSON"),
+    );
+    (exportButton.props.onClick as () => void)();
+    await settleAsyncWork();
+    expect(tauri.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Export workflow history",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      }),
+    );
+    expect(tauri.invoke).toHaveBeenCalledWith("export_workflow_history", {
+      destination: "/exports/workflow-history.json",
+    });
+
+    let clear = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element).includes("CLEAR ALL"),
+    );
+    (clear.props.onClick as () => void)();
+    tree = renderApp();
+    expect(textContent(tree)).toContain("CONFIRM CLEAR");
+    clear = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element).includes("CONFIRM CLEAR"),
+    );
+    (clear.props.onClick as () => void)();
+    await settleAsyncWork();
+    expect(tauri.invoke).toHaveBeenCalledWith("clear_workflow_history");
   });
 
   it("submits literal affixes, deterministic numbering, and the selected collision policy", async () => {
@@ -1152,6 +1592,7 @@ describe("App removal-engine contract", () => {
       skipped: 1,
       failed: 0,
       cancelled: 0,
+      paused: false,
       completedInputBytes: 0,
       completedOutputBytes: 0,
       outputsByFormat: {},
@@ -1286,6 +1727,7 @@ describe("App removal-engine contract", () => {
       skipped: 0,
       failed: 0,
       cancelled: 1,
+      paused: false,
       completedInputBytes: 100,
       completedOutputBytes: 50,
       outputsByFormat: { png: 1 },
@@ -1458,6 +1900,98 @@ describe("App removal-engine contract", () => {
     expect(textContent(tree)).toContain("first.png queued for retry.");
   });
 
+  it("runs a completed image again as a current-settings variant", async () => {
+    let tree = await loadCatalog();
+    const addImages = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element) === " Add images",
+    );
+    (addImages.props.onClick as () => void)();
+    await settleAsyncWork();
+    hooks.runEffects();
+    tree = renderApp();
+
+    const row = findElement(
+      tree,
+      (element) =>
+        element.type === "article" &&
+        String(element.props.className).includes("queue-item"),
+    );
+    const listener = (
+      tauri.listen.mock.calls as unknown as Array<
+        [string, (event: { payload: Record<string, unknown> }) => void]
+      >
+    ).find(([eventName]) => eventName === "job-progress")?.[1];
+    listener?.({
+      payload: {
+        id: row.key,
+        state: "completed",
+        progress: 100,
+        outputPath: "/renders/sample_no_bg.png",
+      },
+    });
+    tree = renderApp();
+
+    const strength = findElement(
+      tree,
+      (element) => element.props.id === "removal-strength",
+    );
+    (strength.props.onChange as (event: { target: { value: string } }) => void)(
+      { target: { value: "72" } },
+    );
+    tree = renderApp();
+
+    const variant = findElement(tree, (element) =>
+      String(element.props["aria-label"]).startsWith("Run a new variant of "),
+    );
+    (variant.props.onClick as () => void)();
+    await settleAsyncWork();
+
+    const processCall = (
+      tauri.invoke.mock.calls as unknown as Array<
+        [string, Record<string, unknown>]
+      >
+    )
+      .filter(([command]) => command === "process_batch")
+      .at(-1);
+    const requests = processCall?.[1].requests as Array<{
+      id: string;
+      inputPath: string;
+    }>;
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.inputPath).toBe("/inputs/sample.png");
+    expect(requests[0]?.id).not.toBe(row.key);
+    expect(processCall?.[1].pipeline).toMatchObject({
+      operations: { backgroundRemoval: { strength: 72 } },
+    });
+    const rows = allElements(renderApp()).filter(
+      (element) =>
+        element.type === "article" &&
+        String(element.props.className).includes("queue-item"),
+    );
+    expect(rows).toHaveLength(2);
+    expect(textContent(renderApp())).toContain("V2");
+    expect(textContent(renderApp())).toContain(
+      "sample.png, variant 2, is running.",
+    );
+
+    listener?.({
+      payload: {
+        id: requests[0]?.id,
+        state: "completed",
+        progress: 100,
+        outputPath: "/renders/sample_no_bg_1.png",
+      },
+    });
+    const finishedRows = allElements(renderApp()).filter(
+      (element) =>
+        element.type === "article" &&
+        String(element.props.className).includes("state-completed"),
+    );
+    expect(finishedRows).toHaveLength(2);
+  });
+
   it("announces terminal work once without narrating stage updates", async () => {
     let tree = await loadCatalog();
     const addImages = findElement(
@@ -1506,13 +2040,50 @@ describe("App removal-engine contract", () => {
     expect(textContent(tree)).toContain("sample.png: Completed.");
   });
 
-  it("defines a fixed-shell compact layout for a 200% minimum-window zoom", () => {
+  it("keeps the destroy action visible at the native minimum window", () => {
     const styles = readFileSync(
       new URL("./styles.css", import.meta.url),
       "utf8",
     );
+    const tauriConfig = JSON.parse(
+      readFileSync(
+        new URL("../src-tauri/tauri.conf.json", import.meta.url),
+        "utf8",
+      ),
+    ) as {
+      app: {
+        windows: Array<{
+          height: number;
+          minHeight: number;
+          minWidth: number;
+        }>;
+      };
+    };
+    const [mainWindow] = tauriConfig.app.windows;
+
+    expect(mainWindow).toMatchObject({
+      height: 860,
+      minHeight: 780,
+      minWidth: 1020,
+    });
+    expect(styles).toContain(
+      ".settings-column {\n  min-height: 0;\n  display: flex;",
+    );
+    expect(styles).toContain(
+      "grid-template-columns: minmax(300px, 0.82fr) minmax(360px, 1.18fr);\n  gap: 0;\n  align-items: stretch;",
+    );
+    expect(styles).toContain("  overflow: hidden;\n  background:");
+    expect(styles).toContain(".destroy-rail-heading {\n  flex: 0 0 auto;");
+    expect(styles).toContain(".engine-card {\n  flex: 1 1 0;");
+    expect(styles).toContain(
+      ".launch-button,\n.stop-button {\n  flex: 0 0 auto;",
+    );
     expect(styles).toContain("@media (max-width: 540px), (max-height: 380px)");
     expect(styles).toContain("grid-template-rows: 48px minmax(0, 1fr)");
+    expect(styles).toContain(
+      "grid-template-columns: minmax(150px, 0.68fr) minmax(285px, 1.32fr)",
+    );
+    expect(styles).not.toContain(".controls-open .settings-column");
     expect(styles).toContain(".queue-list {\n  max-height: none;");
   });
 });

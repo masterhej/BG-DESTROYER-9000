@@ -42,6 +42,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Audit release dependency licenses
+        run: node scripts/audit-release-licenses.mjs
       - run: rustup target add ${{ matrix.target }}
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
@@ -71,6 +73,9 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }}
+      - name: Build labeled offline WebView2 Windows installers
+        if: runner.os == 'Windows'
+        run: pnpm build:windows:offline
       - name: Generate and upload package checksums
         shell: bash
         env:
@@ -79,3 +84,12 @@ jobs:
           checksum_file="$RUNNER_TEMP/BG-Destroyer-9000-${{ matrix.target }}-SHA256SUMS.txt"
           node scripts/write-checksums.mjs "target/${{ matrix.target }}/release/bundle" "$checksum_file"
           gh release upload "$GITHUB_REF_NAME" "$checksum_file" --clobber
+      - name: Generate and upload release evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/generate-release-evidence.mjs "target/${{ matrix.target }}/release/bundle"
+          evidence_archive="$RUNNER_TEMP/bg-destroyer-9000-${{ matrix.target }}-release-evidence.tar.gz"
+          tar -C dist/release-evidence -czf "$evidence_archive" .
+          gh release upload "$GITHUB_REF_NAME" "$evidence_archive" --clobber

@@ -1,7 +1,13 @@
 //! Local-only background removal using a pinned ONNX model. Model bytes are
 //! acquired on first use, verified before installation, and never uploaded.
 
+/// Qualification-only DDS decode core. It is intentionally not connected to
+/// file discovery or the production image pipeline until its external fixture,
+/// alpha/color, malformed-input, and package gates are complete.
+pub mod dds;
+
 use std::{
+    collections::VecDeque,
     ffi::{CStr, OsStr},
     fs::{self, File, OpenOptions},
     io::{BufReader, Read, Seek},
@@ -27,6 +33,10 @@ const EMBEDDED_MANIFEST: &str = include_str!("../../../models/manifest.json");
 const MAX_ENCODED_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_IMAGE_SIDE: u32 = 65_535;
 const MAX_IMAGE_PIXELS: u64 = 150_000_000;
+/// Extra scratch space available to the optional edge-connectivity pass. The
+/// final alpha plane and decoded source are not counted because both are
+/// required by every background-removal result.
+const MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES: usize = 256 * 1024 * 1024;
 
 /// Exact ONNX Runtime profile used by the production CPU path.
 pub const ONNX_RUNTIME_ENGINE: &str = "onnxruntime";
@@ -34,7 +44,9 @@ pub const ONNX_RUNTIME_VERSION: &str = "1.28.0";
 pub const ORT_RUST_BINDING_VERSION: &str = "2.0.0-rc.13";
 pub const ORT_API_VERSION: u32 = ort::MINOR_VERSION;
 pub const CPU_EXECUTION_PROVIDER: &str = "CPUExecutionProvider";
-pub const CPU_INTRA_THREADS_POLICY: &str = "logical-cpus-minus-one-clamped-1-8";
+pub const CPU_INTRA_THREADS_POLICY: &str = "benchmark-policy-v1-with-fallback";
+const ORT_INTRA_THREADS_POLICY_RELATIVE_PATH: &str =
+    "models/benchmarks/ort-intra-threads-policy-v1.json";
 pub const GRAPH_OPTIMIZATION_LEVEL: &str = "level3";
 pub const DEVICE_SELECTION_POLICY: &str = "explicit-ort-cpu-ep-device";
 
@@ -120,7 +132,42 @@ pub fn cpu_runtime_identity() -> Result<CpuRuntimeIdentity, InferenceError> {
 }
 
 pub fn production_cpu_intra_threads() -> usize {
+    load_ort_intra_threads_policy().unwrap_or_else(fallback_cpu_intra_threads)
+}
+
+fn fallback_cpu_intra_threads() -> usize {
     (num_cpus::get().saturating_sub(1)).clamp(1, 8)
+}
+
+fn load_ort_intra_threads_policy() -> Option<usize> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct OrtThreadPolicyFile {
+        schema_version: u8,
+        recommended_intra_threads: usize,
+    }
+
+    let path = std::env::var("BG_DESTROYER_ORT_THREADS_POLICY")
+        .map(PathBuf::from)
+        .ok()
+        .or_else(|| {
+            std::env::var("BG_DESTROYER_REPO_ROOT")
+                .ok()
+                .map(PathBuf::from)
+                .map(|root| root.join(ORT_INTRA_THREADS_POLICY_RELATIVE_PATH))
+        })
+        .or_else(|| {
+            PathBuf::from(ORT_INTRA_THREADS_POLICY_RELATIVE_PATH)
+                .canonicalize()
+                .ok()
+        });
+    let path = path?;
+    let raw = fs::read_to_string(path).ok()?;
+    let file: OrtThreadPolicyFile = serde_json::from_str(&raw).ok()?;
+    if file.schema_version != 1 {
+        return None;
+    }
+    Some(file.recommended_intra_threads.clamp(1, 8))
 }
 
 #[derive(Debug, Error)]
@@ -161,6 +208,8 @@ pub enum InferenceError {
     RuntimeIdentity(String),
     #[error("model output is not a usable mask: {0}")]
     InvalidOutput(String),
+    #[error("graphics background analysis exceeded its resource limit: {0}")]
+    GraphicsResourceLimit(String),
 }
 
 /// One-shot cancellation for a single image-processing batch.
@@ -1174,6 +1223,12 @@ impl AlphaPlane {
 pub struct BackgroundPrediction {
     source: RgbaImage,
     alpha: AlphaPlane,
+    /// Strength-independent source-bounded alpha used only while resampling
+    /// RGB that has had the estimated graphics background unmixed.
+    rgb_resample_alpha: Option<AlphaPlane>,
+    /// Untouched oriented source retained only when a later blurred-source
+    /// composite needs it and the render source RGB was cleaned in place.
+    original_source: Option<RgbaImage>,
 }
 
 /// Boundaries inside production background removal. The pipeline maps these to
@@ -1207,6 +1262,20 @@ impl BackgroundPrediction {
         (self.source, self.alpha)
     }
 
+    /// Splits every production payload needed by alpha-safe resize and an
+    /// optional blurred-source composite. AI and legacy Graphics predictions
+    /// return `None` for both optional values.
+    pub fn into_parts_with_original(
+        self,
+    ) -> (RgbaImage, AlphaPlane, Option<AlphaPlane>, Option<RgbaImage>) {
+        (
+            self.source,
+            self.alpha,
+            self.rgb_resample_alpha,
+            self.original_source,
+        )
+    }
+
     pub fn into_rgba(mut self) -> RgbaImage {
         debug_assert_eq!(self.source.dimensions(), self.alpha.dimensions());
         debug_assert_eq!(self.source.pixels().len(), self.alpha.values.len());
@@ -1219,8 +1288,20 @@ impl BackgroundPrediction {
 
 impl OnnxBackgroundRemover {
     pub fn load(model_path: &Path, model: ModelSpec) -> Result<Self, InferenceError> {
+        Self::load_with_intra_threads(model_path, model, production_cpu_intra_threads())
+    }
+
+    pub fn load_with_intra_threads(
+        model_path: &Path,
+        model: ModelSpec,
+        threads: usize,
+    ) -> Result<Self, InferenceError> {
         verify_file(model_path, &model)?;
-        let threads = production_cpu_intra_threads();
+        if threads == 0 || threads > 8 {
+            return Err(InferenceError::ModelContract(
+                "intra-op thread count must be between 1 and 8".to_owned(),
+            ));
+        }
         let environment = Environment::current()?;
         let cpu_devices = environment
             .devices()
@@ -1355,7 +1436,12 @@ impl OnnxBackgroundRemover {
         let source = image.to_rgba8();
         let alpha = source_bounded_alpha(&source, &alpha)?;
         ensure_not_cancelled(cancellation)?;
-        Ok(BackgroundPrediction { source, alpha })
+        Ok(BackgroundPrediction {
+            source,
+            alpha,
+            rgb_resample_alpha: None,
+            original_source: None,
+        })
     }
 
     fn infer_model_alpha(&self, image: &DynamicImage) -> Result<ModelAlphaPlane, InferenceError> {
@@ -1515,13 +1601,52 @@ fn validate_tensor_outlet(
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GraphicsBackgroundRemover;
 
+/// Execution-only Graphics & Text controls mapped from the versioned pipeline
+/// by the non-Tauri production executor.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct GraphicsRemovalOptions {
+    pub preserve_enclosed_details: bool,
+    pub matte_refinement: GraphicsMatteRefinement,
+    pub preserve_original_source: bool,
+}
+
+/// Versioned execution behavior supplied by the typed pipeline adapter.
+/// Keeping every version executable prevents saved terminal/history snapshots
+/// from silently acquiring the cleanup semantics of newer jobs.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GraphicsMatteRefinement {
+    #[default]
+    LegacyDistance,
+    BackgroundUnmixV1,
+    BackgroundUnmixV2,
+    BackgroundUnmixV3,
+}
+
 impl GraphicsBackgroundRemover {
     pub fn predict_background_with_strength(
         &self,
         input_path: &Path,
         strength: u8,
     ) -> Result<BackgroundPrediction, InferenceError> {
-        self.predict_background_with_progress(input_path, strength, |_| {})
+        self.predict_background_with_policy(input_path, strength, false)
+    }
+
+    /// Runs Graphics & Text with an explicit background-connectivity policy.
+    /// `preserve_enclosed_details` keeps background-colored regions that cannot
+    /// reach the outer image frame without crossing fully retained artwork.
+    pub fn predict_background_with_policy(
+        &self,
+        input_path: &Path,
+        strength: u8,
+        preserve_enclosed_details: bool,
+    ) -> Result<BackgroundPrediction, InferenceError> {
+        self.predict_background_with_progress_and_cancellation(
+            input_path,
+            strength,
+            preserve_enclosed_details,
+            None,
+            &mut |_| {},
+        )
     }
 
     /// Runs the exact graphics method while exposing measured decode and mask
@@ -1535,6 +1660,7 @@ impl GraphicsBackgroundRemover {
         self.predict_background_with_progress_and_cancellation(
             input_path,
             strength,
+            false,
             None,
             &mut on_stage,
         )
@@ -1546,6 +1672,31 @@ impl GraphicsBackgroundRemover {
         &self,
         input_path: &Path,
         strength: u8,
+        preserve_enclosed_details: bool,
+        cancellation: Option<&InferenceCancellation>,
+        on_stage: &mut dyn FnMut(InferenceStage),
+    ) -> Result<BackgroundPrediction, InferenceError> {
+        self.predict_background_with_options(
+            input_path,
+            strength,
+            GraphicsRemovalOptions {
+                preserve_enclosed_details,
+                ..GraphicsRemovalOptions::default()
+            },
+            cancellation,
+            on_stage,
+        )
+    }
+
+    /// Runs the versioned Graphics & Text implementation selected by the
+    /// pipeline adapter. Background unmix may clean removable RGB in place;
+    /// the untouched source is cloned only when a blurred-source composite
+    /// explicitly requires it.
+    pub fn predict_background_with_options(
+        &self,
+        input_path: &Path,
+        strength: u8,
+        options: GraphicsRemovalOptions,
         cancellation: Option<&InferenceCancellation>,
         on_stage: &mut dyn FnMut(InferenceStage),
     ) -> Result<BackgroundPrediction, InferenceError> {
@@ -1554,15 +1705,55 @@ impl GraphicsBackgroundRemover {
         let image = decode_image(input_path)?;
         ensure_not_cancelled(cancellation)?;
         on_stage(InferenceStage::Postprocessing);
-        let source = image.to_rgba8();
-        let removed = remove_graphics_background(&image, strength);
-        ensure_not_cancelled(cancellation)?;
-        let alpha = AlphaPlane {
-            width: removed.width(),
-            height: removed.height(),
-            values: removed.pixels().map(|pixel| pixel.0[3]).collect(),
+        let mut source = image.to_rgba8();
+        let original_source = (options.matte_refinement != GraphicsMatteRefinement::LegacyDistance
+            && options.preserve_original_source)
+            .then(|| source.clone());
+        let (alpha, rgb_resample_alpha) = match options.matte_refinement {
+            GraphicsMatteRefinement::LegacyDistance => (
+                graphics_background_alpha(
+                    &source,
+                    strength,
+                    options.preserve_enclosed_details,
+                    cancellation,
+                )?,
+                None,
+            ),
+            GraphicsMatteRefinement::BackgroundUnmixV1 => {
+                let matte = graphics_background_unmix(
+                    &mut source,
+                    strength,
+                    options.preserve_enclosed_details,
+                    cancellation,
+                )?;
+                (matte.alpha, Some(matte.rgb_resample_alpha))
+            }
+            GraphicsMatteRefinement::BackgroundUnmixV2 => {
+                let matte = graphics_background_unmix_v2(
+                    &mut source,
+                    strength,
+                    options.preserve_enclosed_details,
+                    cancellation,
+                )?;
+                (matte.alpha, Some(matte.rgb_resample_alpha))
+            }
+            GraphicsMatteRefinement::BackgroundUnmixV3 => {
+                let matte = graphics_background_unmix_v3(
+                    &mut source,
+                    strength,
+                    options.preserve_enclosed_details,
+                    cancellation,
+                )?;
+                (matte.alpha, Some(matte.rgb_resample_alpha))
+            }
         };
-        Ok(BackgroundPrediction { source, alpha })
+        ensure_not_cancelled(cancellation)?;
+        Ok(BackgroundPrediction {
+            source,
+            alpha,
+            rgb_resample_alpha,
+            original_source,
+        })
     }
 
     pub fn remove_background(
@@ -1572,6 +1763,17 @@ impl GraphicsBackgroundRemover {
     ) -> Result<RgbaImage, InferenceError> {
         Ok(self
             .predict_background_with_strength(input_path, strength)?
+            .into_rgba())
+    }
+
+    pub fn remove_background_with_policy(
+        &self,
+        input_path: &Path,
+        strength: u8,
+        preserve_enclosed_details: bool,
+    ) -> Result<RgbaImage, InferenceError> {
+        Ok(self
+            .predict_background_with_policy(input_path, strength, preserve_enclosed_details)?
             .into_rgba())
     }
 }
@@ -1652,24 +1854,43 @@ fn adjust_mask_strength(values: &[f32], strength: u8) -> Vec<f32> {
         .collect()
 }
 
-fn remove_graphics_background(image: &DynamicImage, strength: u8) -> RgbaImage {
-    let mut rgba = image.to_rgba8();
-    if rgba.width() == 0 || rgba.height() == 0 {
-        return rgba;
+fn graphics_background_alpha(
+    source: &RgbaImage,
+    strength: u8,
+    preserve_enclosed_details: bool,
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<AlphaPlane, InferenceError> {
+    if source.width() == 0 || source.height() == 0 {
+        return Ok(AlphaPlane {
+            width: source.width(),
+            height: source.height(),
+            values: Vec::new(),
+        });
     }
-    let rgb = image.to_rgb8();
-    let surface = BackgroundSurface::estimate(&rgb);
-    let width_scale = rgba.width().saturating_sub(1).max(1) as f32;
-    let height_scale = rgba.height().saturating_sub(1).max(1) as f32;
+    let surface = BackgroundSurface::estimate(source);
+    let width_scale = source.width().saturating_sub(1).max(1) as f32;
+    let height_scale = source.height().saturating_sub(1).max(1) as f32;
     let outer = 6.0 + 0.78 * f32::from(strength.min(100));
     let inner = outer * 0.52;
+    let pixel_count = usize::try_from(u64::from(source.width()) * u64::from(source.height()))
+        .map_err(|_| {
+            InferenceError::GraphicsResourceLimit(
+                "pixel count cannot be represented on this target".to_owned(),
+            )
+        })?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(pixel_count).map_err(|_| {
+        InferenceError::GraphicsResourceLimit(format!(
+            "could not reserve {pixel_count} bytes for the alpha plane"
+        ))
+    })?;
 
-    for y in 0..rgba.height() {
+    for y in 0..source.height() {
         let vertical = y as f32 / height_scale;
-        for x in 0..rgba.width() {
+        for x in 0..source.width() {
             let horizontal = x as f32 / width_scale;
             let expected = surface.color_at(horizontal, vertical);
-            let actual = rgb.get_pixel(x, y).0;
+            let actual = source.get_pixel(x, y).0;
             let red = f32::from(actual[0]) - expected[0];
             let green = f32::from(actual[1]) - expected[1];
             let blue = f32::from(actual[2]) - expected[2];
@@ -1677,11 +1898,1457 @@ fn remove_graphics_background(image: &DynamicImage, strength: u8) -> RgbaImage {
                 (0.2126 * red * red + 0.7152 * green * green + 0.0722 * blue * blue).sqrt();
             let linear = ((distance - inner) / (outer - inner)).clamp(0.0, 1.0);
             let foreground = linear * linear * (3.0 - 2.0 * linear);
-            let pixel = rgba.get_pixel_mut(x, y);
-            pixel[3] = ((f32::from(pixel[3]) * foreground).round()).clamp(0.0, 255.0) as u8;
+            values.push(((f32::from(actual[3]) * foreground).round()).clamp(0.0, 255.0) as u8);
         }
     }
-    rgba
+
+    if preserve_enclosed_details {
+        preserve_enclosed_graphics_details(source, &mut values, cancellation)?;
+    }
+    Ok(AlphaPlane {
+        width: source.width(),
+        height: source.height(),
+        values,
+    })
+}
+
+struct GraphicsUnmixMatte {
+    alpha: AlphaPlane,
+    rgb_resample_alpha: AlphaPlane,
+}
+
+fn graphics_background_unmix(
+    source: &mut RgbaImage,
+    strength: u8,
+    preserve_enclosed_details: bool,
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<GraphicsUnmixMatte, InferenceError> {
+    graphics_background_unmix_impl(
+        source,
+        strength,
+        preserve_enclosed_details,
+        GraphicsUnmixVersion::V1,
+        cancellation,
+    )
+}
+
+fn graphics_background_unmix_v2(
+    source: &mut RgbaImage,
+    strength: u8,
+    preserve_enclosed_details: bool,
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<GraphicsUnmixMatte, InferenceError> {
+    graphics_background_unmix_impl(
+        source,
+        strength,
+        preserve_enclosed_details,
+        GraphicsUnmixVersion::V2,
+        cancellation,
+    )
+}
+
+fn graphics_background_unmix_v3(
+    source: &mut RgbaImage,
+    strength: u8,
+    preserve_enclosed_details: bool,
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<GraphicsUnmixMatte, InferenceError> {
+    graphics_background_unmix_impl(
+        source,
+        strength,
+        preserve_enclosed_details,
+        GraphicsUnmixVersion::V3,
+        cancellation,
+    )
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GraphicsUnmixVersion {
+    V1,
+    V2,
+    V3,
+}
+
+fn graphics_background_unmix_impl(
+    source: &mut RgbaImage,
+    strength: u8,
+    preserve_enclosed_details: bool,
+    version: GraphicsUnmixVersion,
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<GraphicsUnmixMatte, InferenceError> {
+    if source.width() == 0 || source.height() == 0 {
+        let empty = AlphaPlane {
+            width: source.width(),
+            height: source.height(),
+            values: Vec::new(),
+        };
+        return Ok(GraphicsUnmixMatte {
+            alpha: empty.clone(),
+            rgb_resample_alpha: empty,
+        });
+    }
+    let surface = BackgroundSurface::estimate(source);
+    let width_scale = source.width().saturating_sub(1).max(1) as f32;
+    let height_scale = source.height().saturating_sub(1).max(1) as f32;
+    let outer = 6.0 + 0.78 * f32::from(strength.min(100));
+    let inner = outer * 0.52;
+    let pixel_count = usize::try_from(u64::from(source.width()) * u64::from(source.height()))
+        .map_err(|_| {
+            InferenceError::GraphicsResourceLimit(
+                "pixel count cannot be represented on this target".to_owned(),
+            )
+        })?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(pixel_count).map_err(|_| {
+        InferenceError::GraphicsResourceLimit(format!(
+            "could not reserve {pixel_count} bytes for the clean graphics alpha plane"
+        ))
+    })?;
+    let mut rgb_resample_values = Vec::new();
+    rgb_resample_values
+        .try_reserve_exact(pixel_count)
+        .map_err(|_| {
+            InferenceError::GraphicsResourceLimit(format!(
+                "could not reserve {pixel_count} bytes for the graphics RGB-resampling alpha plane"
+            ))
+        })?;
+
+    for y in 0..source.height() {
+        let vertical = y as f32 / height_scale;
+        for x in 0..source.width() {
+            let horizontal = x as f32 / width_scale;
+            let expected = surface.unmix_color_at(horizontal, vertical);
+            let actual = source.get_pixel(x, y).0;
+            let matte = background_unmix_matte(actual, expected);
+            let distance = weighted_rgb_distance(actual, expected);
+            let linear = ((distance - inner) / (outer - inner)).clamp(0.0, 1.0);
+            let gate = linear * linear * (3.0 - 2.0 * linear);
+            values.push(
+                (f32::from(actual[3]) * matte * gate)
+                    .round()
+                    .clamp(0.0, 255.0) as u8,
+            );
+            rgb_resample_values
+                .push((f32::from(actual[3]) * matte).round().clamp(0.0, 255.0) as u8);
+        }
+    }
+
+    restore_supported_graphics_antialias(
+        source,
+        surface,
+        width_scale,
+        height_scale,
+        &rgb_resample_values,
+        &mut values,
+        cancellation,
+    )?;
+
+    let solid_foreground = (version != GraphicsUnmixVersion::V1)
+        .then(|| {
+            detect_graphics_endpoint_foreground(
+                source,
+                surface,
+                width_scale,
+                height_scale,
+                &rgb_resample_values,
+            )
+        })
+        .flatten();
+    let v3_cleanup = version == GraphicsUnmixVersion::V3 && solid_foreground.is_some();
+
+    let mut reachable = if preserve_enclosed_details {
+        Some(if v3_cleanup {
+            graphics_background_side_reachable(source, &rgb_resample_values, cancellation)?
+        } else {
+            graphics_background_reachable(source, &rgb_resample_values, cancellation)?
+        })
+    } else {
+        None
+    };
+
+    if version == GraphicsUnmixVersion::V2 {
+        if let Some(reachable) = &mut reachable {
+            refine_enclosed_graphics_regions_v2(
+                source,
+                surface,
+                width_scale,
+                height_scale,
+                &mut values,
+                &mut rgb_resample_values,
+                reachable,
+                solid_foreground,
+                cancellation,
+            )?;
+        }
+        harden_graphics_foreground_v2(
+            source,
+            &mut values,
+            &mut rgb_resample_values,
+            reachable.as_deref(),
+        )?;
+    } else if v3_cleanup {
+        if let Some(reachable) = &mut reachable {
+            let solid_foreground = solid_foreground.ok_or_else(|| {
+                InferenceError::InvalidOutput(
+                    "graphics V3 cleanup requires a detected monochrome endpoint".to_owned(),
+                )
+            })?;
+            refine_enclosed_graphics_regions_v3(
+                source,
+                surface,
+                width_scale,
+                height_scale,
+                &mut values,
+                &mut rgb_resample_values,
+                reachable,
+                solid_foreground,
+                cancellation,
+            )?;
+            harden_graphics_foreground_v3(
+                source,
+                &mut values,
+                &mut rgb_resample_values,
+                reachable,
+            )?;
+        }
+    } else if let Some(reachable) = &reachable {
+        let source_bytes = source.as_raw();
+        for index in 0..pixel_count {
+            if reachable[index] == 0 {
+                values[index] = source_bytes[index * 4 + 3];
+                rgb_resample_values[index] = source_bytes[index * 4 + 3];
+            }
+        }
+    }
+
+    // V1 mutates only removable visible antialias pixels. V2 additionally
+    // normalizes the newly hardened foreground side. V3 uses the same endpoint
+    // cleanup only for strictly detected monochrome marks, while protected
+    // components and their opaque antialias ring were finalized above.
+    for y in 0..source.height() {
+        let vertical = y as f32 / height_scale;
+        for x in 0..source.width() {
+            let index = y as usize * source.width() as usize + x as usize;
+            if let Some(reachable) = &reachable {
+                if version == GraphicsUnmixVersion::V2 {
+                    if matches!(
+                        reachable[index],
+                        GRAPHICS_COMPONENT_PRESERVED | GRAPHICS_COMPONENT_FILLED
+                    ) {
+                        continue;
+                    }
+                } else if v3_cleanup {
+                    if matches!(
+                        reachable[index],
+                        GRAPHICS_COMPONENT_PRESERVED
+                            | GRAPHICS_COMPONENT_FILLED
+                            | GRAPHICS_COMPONENT_PRESERVED_EDGE
+                    ) {
+                        continue;
+                    }
+                } else if reachable[index] == 0 {
+                    continue;
+                }
+            }
+            let horizontal = x as f32 / width_scale;
+            let expected = surface.unmix_color_at(horizontal, vertical);
+            let pixel = source.get_pixel_mut(x, y);
+            if pixel.0[3] == 0 || rgb_resample_values[index] == 0 {
+                continue;
+            }
+            let matte = background_unmix_matte(pixel.0, expected);
+            if matte <= 0.0 {
+                continue;
+            }
+            if version == GraphicsUnmixVersion::V2 || v3_cleanup {
+                let clean =
+                    reconstructed_graphics_foreground(pixel.0, expected, matte, solid_foreground);
+                pixel.0[..3].copy_from_slice(&clean);
+            } else if matte < 1.0 {
+                for (channel, background) in expected.iter().enumerate() {
+                    pixel.0[channel] =
+                        unmix_foreground_channel(pixel.0[channel], *background, matte);
+                }
+            }
+        }
+    }
+
+    if version == GraphicsUnmixVersion::V2
+        && let Some(reachable) = &mut reachable
+    {
+        harden_enclosed_graphics_transparency_v2(
+            source,
+            &mut values,
+            &mut rgb_resample_values,
+            reachable,
+            cancellation,
+        )?;
+    } else if v3_cleanup && let Some(reachable) = &mut reachable {
+        harden_enclosed_graphics_transparency_v3(
+            source,
+            &mut values,
+            &mut rgb_resample_values,
+            reachable,
+            cancellation,
+        )?;
+    }
+
+    Ok(GraphicsUnmixMatte {
+        alpha: AlphaPlane {
+            width: source.width(),
+            height: source.height(),
+            values,
+        },
+        rgb_resample_alpha: AlphaPlane {
+            width: source.width(),
+            height: source.height(),
+            values: rgb_resample_values,
+        },
+    })
+}
+
+const GRAPHICS_EXTERIOR_REACHABLE: u8 = 1;
+const GRAPHICS_COMPONENT_PENDING: u8 = 2;
+const GRAPHICS_COMPONENT_PRESERVED: u8 = 3;
+const GRAPHICS_COMPONENT_FILLED: u8 = 4;
+const GRAPHICS_COMPONENT_PRESERVED_EDGE: u8 = 5;
+const GRAPHICS_EXTERIOR_EDGE: u8 = 6;
+
+/// Classifies enclosed background-side components for V2. Meaningful regions
+/// such as letter counters or an icon's interior are flattened to the fitted
+/// background and kept opaque. Tiny enclosed islands are raster pinholes: they
+/// are filled from the surrounding reconstructed foreground instead of
+/// becoming white/transparent dots inside otherwise solid strokes.
+#[allow(clippy::too_many_arguments)]
+fn refine_enclosed_graphics_regions_v2(
+    source: &mut RgbaImage,
+    surface: BackgroundSurface,
+    width_scale: f32,
+    height_scale: f32,
+    final_alpha: &mut [u8],
+    rgb_resample_alpha: &mut [u8],
+    reachable: &mut [u8],
+    solid_foreground: Option<[u8; 3]>,
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    let width = source.width() as usize;
+    let height = source.height() as usize;
+    let pixel_count = width.saturating_mul(height);
+    if final_alpha.len() != pixel_count
+        || rgb_resample_alpha.len() != pixel_count
+        || reachable.len() != pixel_count
+    {
+        return Err(InferenceError::InvalidOutput(
+            "graphics V2 refinement planes do not match the decoded source".to_owned(),
+        ));
+    }
+    let max_frontier_entries =
+        (MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES - pixel_count) / std::mem::size_of::<u32>();
+    let mut frontier = VecDeque::<u32>::new();
+    frontier
+        .try_reserve_exact(width.min(max_frontier_entries))
+        .map_err(|_| {
+            InferenceError::GraphicsResourceLimit(
+                "could not reserve the graphics V2 component frontier".to_owned(),
+            )
+        })?;
+    let detail_scale = (width.min(height) / 512).max(1);
+    let minimum_detail_area = 8_usize
+        .saturating_mul(detail_scale)
+        .saturating_mul(detail_scale);
+    let minimum_detail_span = 2_usize.saturating_mul(detail_scale);
+
+    for seed in 0..pixel_count {
+        if seed.is_multiple_of(4_096) {
+            ensure_not_cancelled(cancellation)?;
+        }
+        if reachable[seed] != 0
+            || !graphics_background_side(source.as_raw()[seed * 4 + 3], rgb_resample_alpha[seed])
+        {
+            continue;
+        }
+
+        reachable[seed] = GRAPHICS_COMPONENT_PENDING;
+        push_graphics_component_index(seed, &mut frontier, max_frontier_entries)?;
+        let mut area = 0_usize;
+        let mut minimum_x = width;
+        let mut maximum_x = 0_usize;
+        let mut minimum_y = height;
+        let mut maximum_y = 0_usize;
+        let mut foreground_sum = [0_u64; 3];
+        let mut foreground_samples = 0_u64;
+
+        while let Some(index) = frontier.pop_front() {
+            let index = index as usize;
+            area = area.saturating_add(1);
+            let x = index % width;
+            let y = index / width;
+            minimum_x = minimum_x.min(x);
+            maximum_x = maximum_x.max(x);
+            minimum_y = minimum_y.min(y);
+            maximum_y = maximum_y.max(y);
+
+            for neighbor in graphics_orthogonal_neighbors(index, width, height)
+                .into_iter()
+                .flatten()
+            {
+                let neighbor_alpha = source.as_raw()[neighbor * 4 + 3];
+                if reachable[neighbor] == 0
+                    && graphics_background_side(neighbor_alpha, rgb_resample_alpha[neighbor])
+                {
+                    reachable[neighbor] = GRAPHICS_COMPONENT_PENDING;
+                    push_graphics_component_index(neighbor, &mut frontier, max_frontier_entries)?;
+                } else if neighbor_alpha != 0
+                    && u16::from(rgb_resample_alpha[neighbor]) * 2 >= u16::from(neighbor_alpha)
+                {
+                    let neighbor_x = neighbor % width;
+                    let neighbor_y = neighbor / width;
+                    let expected = surface.unmix_color_at(
+                        neighbor_x as f32 / width_scale,
+                        neighbor_y as f32 / height_scale,
+                    );
+                    let actual = source.get_pixel(neighbor_x as u32, neighbor_y as u32).0;
+                    let matte = background_unmix_matte(actual, expected);
+                    let foreground = reconstructed_graphics_foreground(
+                        actual,
+                        expected,
+                        matte,
+                        solid_foreground,
+                    );
+                    for channel in 0..3 {
+                        foreground_sum[channel] =
+                            foreground_sum[channel].saturating_add(u64::from(foreground[channel]));
+                    }
+                    foreground_samples = foreground_samples.saturating_add(1);
+                }
+            }
+        }
+
+        let component_width = maximum_x.saturating_sub(minimum_x).saturating_add(1);
+        let component_height = maximum_y.saturating_sub(minimum_y).saturating_add(1);
+        let preserve = area >= minimum_detail_area
+            && component_width >= minimum_detail_span
+            && component_height >= minimum_detail_span;
+        let seed_x = seed % width;
+        let seed_y = seed / width;
+        let seed_background =
+            surface.unmix_color_at(seed_x as f32 / width_scale, seed_y as f32 / height_scale);
+        let fill = if foreground_samples == 0 {
+            seed_background.map(|channel| if channel >= 127.5 { 0 } else { 255 })
+        } else {
+            foreground_sum.map(|sum| (sum / foreground_samples).try_into().unwrap_or(u8::MAX))
+        };
+        let component_class = if preserve {
+            GRAPHICS_COMPONENT_PRESERVED
+        } else {
+            GRAPHICS_COMPONENT_FILLED
+        };
+
+        reachable[seed] = component_class;
+        push_graphics_component_index(seed, &mut frontier, max_frontier_entries)?;
+        while let Some(index) = frontier.pop_front() {
+            let index = index as usize;
+            let x = index % width;
+            let y = index / width;
+            let source_alpha = source.as_raw()[index * 4 + 3];
+            let replacement = if preserve {
+                surface
+                    .unmix_color_at(x as f32 / width_scale, y as f32 / height_scale)
+                    .map(|channel| channel.round().clamp(0.0, 255.0) as u8)
+            } else {
+                fill
+            };
+            source.get_pixel_mut(x as u32, y as u32).0[..3].copy_from_slice(&replacement);
+            final_alpha[index] = source_alpha;
+            rgb_resample_alpha[index] = source_alpha;
+
+            for neighbor in graphics_orthogonal_neighbors(index, width, height)
+                .into_iter()
+                .flatten()
+            {
+                if reachable[neighbor] == GRAPHICS_COMPONENT_PENDING {
+                    reachable[neighbor] = component_class;
+                    push_graphics_component_index(neighbor, &mut frontier, max_frontier_entries)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cleans protected monochrome interiors without changing the continuous V1
+/// exterior silhouette. Enclosed background-side regions remain opaque and
+/// retain a neutral endpoint/background coverage ramp; only components that
+/// fit wholly inside the microscopic scale bound are filled as pinholes.
+#[allow(clippy::too_many_arguments)]
+fn refine_enclosed_graphics_regions_v3(
+    source: &mut RgbaImage,
+    surface: BackgroundSurface,
+    width_scale: f32,
+    height_scale: f32,
+    final_alpha: &mut [u8],
+    rgb_resample_alpha: &mut [u8],
+    reachable: &mut [u8],
+    solid_foreground: [u8; 3],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    let width = source.width() as usize;
+    let height = source.height() as usize;
+    let pixel_count = width.saturating_mul(height);
+    if final_alpha.len() != pixel_count
+        || rgb_resample_alpha.len() != pixel_count
+        || reachable.len() != pixel_count
+    {
+        return Err(InferenceError::InvalidOutput(
+            "graphics V3 refinement planes do not match the decoded source".to_owned(),
+        ));
+    }
+    let max_frontier_entries =
+        (MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES - pixel_count) / std::mem::size_of::<u32>();
+    let mut frontier = VecDeque::<u32>::new();
+    frontier
+        .try_reserve_exact(width.min(max_frontier_entries))
+        .map_err(|_| {
+            InferenceError::GraphicsResourceLimit(
+                "could not reserve the graphics V3 component frontier".to_owned(),
+            )
+        })?;
+    let detail_scale = (width.min(height) / 512).max(1);
+    let maximum_pinhole_area = 2_usize
+        .saturating_mul(detail_scale)
+        .saturating_mul(detail_scale);
+    let maximum_pinhole_span = 2_usize.saturating_mul(detail_scale);
+
+    mark_graphics_exterior_edge_v3(source, rgb_resample_alpha, reachable, cancellation)?;
+
+    for seed in 0..pixel_count {
+        if seed.is_multiple_of(4_096) {
+            ensure_not_cancelled(cancellation)?;
+        }
+        if reachable[seed] != 0
+            || !graphics_background_side(source.as_raw()[seed * 4 + 3], rgb_resample_alpha[seed])
+        {
+            continue;
+        }
+
+        reachable[seed] = GRAPHICS_COMPONENT_PENDING;
+        push_graphics_component_index(seed, &mut frontier, max_frontier_entries)?;
+        let mut area = 0_usize;
+        let mut minimum_x = width;
+        let mut maximum_x = 0_usize;
+        let mut minimum_y = height;
+        let mut maximum_y = 0_usize;
+        let mut detail_minimum_x = width;
+        let mut detail_maximum_x = 0_usize;
+        let mut detail_minimum_y = height;
+        let mut detail_maximum_y = 0_usize;
+
+        while let Some(index) = frontier.pop_front() {
+            let index = index as usize;
+            area = area.saturating_add(1);
+            let x = index % width;
+            let y = index / width;
+            minimum_x = minimum_x.min(x);
+            maximum_x = maximum_x.max(x);
+            minimum_y = minimum_y.min(y);
+            maximum_y = maximum_y.max(y);
+            detail_minimum_x = detail_minimum_x.min(x);
+            detail_maximum_x = detail_maximum_x.max(x);
+            detail_minimum_y = detail_minimum_y.min(y);
+            detail_maximum_y = detail_maximum_y.max(y);
+
+            for neighbor in graphics_orthogonal_neighbors(index, width, height)
+                .into_iter()
+                .flatten()
+            {
+                if reachable[neighbor] == 0
+                    && graphics_background_side(
+                        source.as_raw()[neighbor * 4 + 3],
+                        rgb_resample_alpha[neighbor],
+                    )
+                {
+                    reachable[neighbor] = GRAPHICS_COMPONENT_PENDING;
+                    push_graphics_component_index(neighbor, &mut frontier, max_frontier_entries)?;
+                }
+            }
+            for neighbor in graphics_eight_neighbors(index, width, height)
+                .into_iter()
+                .flatten()
+            {
+                let neighbor_alpha = source.as_raw()[neighbor * 4 + 3];
+                let support = rgb_resample_alpha[neighbor];
+                if support > 0 && support < neighbor_alpha {
+                    let neighbor_x = neighbor % width;
+                    let neighbor_y = neighbor / width;
+                    detail_minimum_x = detail_minimum_x.min(neighbor_x);
+                    detail_maximum_x = detail_maximum_x.max(neighbor_x);
+                    detail_minimum_y = detail_minimum_y.min(neighbor_y);
+                    detail_maximum_y = detail_maximum_y.max(neighbor_y);
+                }
+            }
+        }
+
+        let component_width = maximum_x.saturating_sub(minimum_x).saturating_add(1);
+        let component_height = maximum_y.saturating_sub(minimum_y).saturating_add(1);
+        let detail_width = detail_maximum_x
+            .saturating_sub(detail_minimum_x)
+            .saturating_add(1);
+        let detail_height = detail_maximum_y
+            .saturating_sub(detail_minimum_y)
+            .saturating_add(1);
+        let fill_pinhole = area <= maximum_pinhole_area
+            && component_width <= maximum_pinhole_span
+            && component_height <= maximum_pinhole_span
+            && detail_width <= maximum_pinhole_span
+            && detail_height <= maximum_pinhole_span;
+        let component_class = if fill_pinhole {
+            GRAPHICS_COMPONENT_FILLED
+        } else {
+            GRAPHICS_COMPONENT_PRESERVED
+        };
+
+        reachable[seed] = component_class;
+        push_graphics_component_index(seed, &mut frontier, max_frontier_entries)?;
+        while let Some(index) = frontier.pop_front() {
+            let index = index as usize;
+            let x = index % width;
+            let y = index / width;
+            let source_alpha = source.get_pixel(x as u32, y as u32)[3];
+            let replacement = if fill_pinhole {
+                solid_foreground
+            } else {
+                clean_graphics_endpoint_mix(
+                    source.get_pixel(x as u32, y as u32).0,
+                    surface.unmix_color_at(x as f32 / width_scale, y as f32 / height_scale),
+                    solid_foreground,
+                )
+            };
+            source.get_pixel_mut(x as u32, y as u32).0[..3].copy_from_slice(&replacement);
+            final_alpha[index] = source_alpha;
+            rgb_resample_alpha[index] = source_alpha;
+
+            for neighbor in graphics_orthogonal_neighbors(index, width, height)
+                .into_iter()
+                .flatten()
+            {
+                if reachable[neighbor] == GRAPHICS_COMPONENT_PENDING {
+                    reachable[neighbor] = component_class;
+                    push_graphics_component_index(neighbor, &mut frontier, max_frontier_entries)?;
+                }
+            }
+        }
+    }
+
+    // Keep exactly one eight-connected foreground-side sample around each
+    // meaningful protected region. It is opaque, but its encoded RGB remains
+    // the smooth endpoint/background mix needed to antialias an interior edge.
+    for index in 0..pixel_count {
+        if index.is_multiple_of(4_096) {
+            ensure_not_cancelled(cancellation)?;
+        }
+        if reachable[index] != GRAPHICS_COMPONENT_PRESERVED {
+            continue;
+        }
+        for neighbor in graphics_eight_neighbors(index, width, height)
+            .into_iter()
+            .flatten()
+        {
+            let source_alpha = source.as_raw()[neighbor * 4 + 3];
+            let support = rgb_resample_alpha[neighbor];
+            if reachable[neighbor] == 0
+                && support > 0
+                && support < source_alpha
+                && !graphics_background_side(source_alpha, support)
+            {
+                reachable[neighbor] = GRAPHICS_COMPONENT_PRESERVED_EDGE;
+            }
+        }
+    }
+
+    for index in 0..pixel_count {
+        if reachable[index] != GRAPHICS_COMPONENT_PRESERVED_EDGE {
+            continue;
+        }
+        let x = index % width;
+        let y = index / width;
+        let source_alpha = source.get_pixel(x as u32, y as u32)[3];
+        let replacement = clean_graphics_endpoint_mix(
+            source.get_pixel(x as u32, y as u32).0,
+            surface.unmix_color_at(x as f32 / width_scale, y as f32 / height_scale),
+            solid_foreground,
+        );
+        source.get_pixel_mut(x as u32, y as u32).0[..3].copy_from_slice(&replacement);
+        final_alpha[index] = source_alpha;
+        rgb_resample_alpha[index] = source_alpha;
+    }
+    Ok(())
+}
+
+fn clean_graphics_endpoint_mix(
+    actual: [u8; 4],
+    expected: [f32; 3],
+    solid_foreground: [u8; 3],
+) -> [u8; 3] {
+    let matte = background_unmix_matte(actual, expected);
+    std::array::from_fn(|channel| {
+        (f32::from(solid_foreground[channel]) * matte + expected[channel] * (1.0 - matte))
+            .round()
+            .clamp(0.0, 255.0) as u8
+    })
+}
+
+fn mark_graphics_exterior_edge_v3(
+    source: &RgbaImage,
+    rgb_resample_alpha: &[u8],
+    reachable: &mut [u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    let width = source.width() as usize;
+    let height = source.height() as usize;
+    let pixel_count = width.saturating_mul(height);
+    if rgb_resample_alpha.len() != pixel_count || reachable.len() != pixel_count {
+        return Err(InferenceError::InvalidOutput(
+            "graphics V3 exterior-edge planes do not match the decoded source".to_owned(),
+        ));
+    }
+    for index in 0..pixel_count {
+        if index.is_multiple_of(4_096) {
+            ensure_not_cancelled(cancellation)?;
+        }
+        if reachable[index] != GRAPHICS_EXTERIOR_REACHABLE {
+            continue;
+        }
+        for neighbor in graphics_eight_neighbors(index, width, height)
+            .into_iter()
+            .flatten()
+        {
+            let source_alpha = source.as_raw()[neighbor * 4 + 3];
+            let support = rgb_resample_alpha[neighbor];
+            if reachable[neighbor] == 0
+                && support > 0
+                && support < source_alpha
+                && !graphics_background_side(source_alpha, support)
+            {
+                reachable[neighbor] = GRAPHICS_EXTERIOR_EDGE;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn graphics_background_side(source_alpha: u8, color_support: u8) -> bool {
+    source_alpha != 0 && u16::from(color_support) * 2 < u16::from(source_alpha)
+}
+
+fn graphics_orthogonal_neighbors(index: usize, width: usize, height: usize) -> [Option<usize>; 4] {
+    let x = index % width;
+    let y = index / width;
+    [
+        (x > 0).then(|| index - 1),
+        (x + 1 < width).then(|| index + 1),
+        (y > 0).then(|| index - width),
+        (y + 1 < height).then(|| index + width),
+    ]
+}
+
+fn graphics_eight_neighbors(index: usize, width: usize, height: usize) -> [Option<usize>; 8] {
+    let x = index % width;
+    let y = index / width;
+    [
+        (x > 0).then(|| index - 1),
+        (x + 1 < width).then(|| index + 1),
+        (y > 0).then(|| index - width),
+        (y + 1 < height).then(|| index + width),
+        (x > 0 && y > 0).then(|| index - width - 1),
+        (x + 1 < width && y > 0).then(|| index - width + 1),
+        (x > 0 && y + 1 < height).then(|| index + width - 1),
+        (x + 1 < width && y + 1 < height).then(|| index + width + 1),
+    ]
+}
+
+fn push_graphics_component_index(
+    index: usize,
+    frontier: &mut VecDeque<u32>,
+    maximum_entries: usize,
+) -> Result<(), InferenceError> {
+    if frontier.len() == maximum_entries {
+        return Err(InferenceError::GraphicsResourceLimit(format!(
+            "the graphics V2 component frontier exceeded the {MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES}-byte scratch limit"
+        )));
+    }
+    if frontier.len() == frontier.capacity() {
+        let remaining = maximum_entries.saturating_sub(frontier.capacity());
+        let additional = frontier.capacity().max(1_024).min(remaining);
+        if additional == 0 {
+            return Err(InferenceError::GraphicsResourceLimit(format!(
+                "the graphics V2 component frontier exceeded the {MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES}-byte scratch limit"
+            )));
+        }
+        frontier.try_reserve_exact(additional).map_err(|_| {
+            InferenceError::GraphicsResourceLimit(
+                "could not grow the graphics V2 component frontier".to_owned(),
+            )
+        })?;
+    }
+    frontier.push_back(u32::try_from(index).map_err(|_| {
+        InferenceError::GraphicsResourceLimit(
+            "graphics V2 component index cannot be represented on this target".to_owned(),
+        )
+    })?);
+    Ok(())
+}
+
+fn harden_graphics_foreground_v2(
+    source: &RgbaImage,
+    final_alpha: &mut [u8],
+    rgb_resample_alpha: &mut [u8],
+    reachable: Option<&[u8]>,
+) -> Result<(), InferenceError> {
+    let pixel_count = source.width() as usize * source.height() as usize;
+    if final_alpha.len() != pixel_count
+        || rgb_resample_alpha.len() != pixel_count
+        || reachable.is_some_and(|reachable| reachable.len() != pixel_count)
+    {
+        return Err(InferenceError::InvalidOutput(
+            "graphics V2 hardening planes do not match the decoded source".to_owned(),
+        ));
+    }
+    for index in 0..pixel_count {
+        if reachable.is_some_and(|reachable| {
+            matches!(
+                reachable[index],
+                GRAPHICS_COMPONENT_PRESERVED | GRAPHICS_COMPONENT_FILLED
+            )
+        }) {
+            continue;
+        }
+        let source_alpha = source.as_raw()[index * 4 + 3];
+        if source_alpha != 0 && u16::from(rgb_resample_alpha[index]) * 2 >= u16::from(source_alpha)
+        {
+            final_alpha[index] = source_alpha;
+            rgb_resample_alpha[index] = source_alpha;
+        }
+    }
+    Ok(())
+}
+
+/// V3 never hardens frame-reachable pixels: those are the continuous V1 outer
+/// silhouette. Only protected, non-exterior coverage becomes opaque.
+fn harden_graphics_foreground_v3(
+    source: &RgbaImage,
+    final_alpha: &mut [u8],
+    rgb_resample_alpha: &mut [u8],
+    reachable: &[u8],
+) -> Result<(), InferenceError> {
+    let pixel_count = source.width() as usize * source.height() as usize;
+    if final_alpha.len() != pixel_count
+        || rgb_resample_alpha.len() != pixel_count
+        || reachable.len() != pixel_count
+    {
+        return Err(InferenceError::InvalidOutput(
+            "graphics V3 hardening planes do not match the decoded source".to_owned(),
+        ));
+    }
+    for index in 0..pixel_count {
+        if matches!(
+            reachable[index],
+            GRAPHICS_EXTERIOR_REACHABLE | GRAPHICS_EXTERIOR_EDGE
+        ) {
+            continue;
+        }
+        let source_alpha = source.as_raw()[index * 4 + 3];
+        if source_alpha != 0 && final_alpha[index] > 0 && final_alpha[index] < source_alpha {
+            final_alpha[index] = source_alpha;
+            rgb_resample_alpha[index] = source_alpha;
+        }
+    }
+    Ok(())
+}
+
+/// After the foreground half of the edge has been hardened, recompute the
+/// exterior topology in the same bounded scratch map. Any remaining partial
+/// alpha that cannot reach the frame is an inward fade, not an outer cutout
+/// edge, so it becomes fully covered without exceeding the source alpha.
+fn harden_enclosed_graphics_transparency_v2(
+    source: &RgbaImage,
+    final_alpha: &mut [u8],
+    rgb_resample_alpha: &mut [u8],
+    reachable: &mut [u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    populate_graphics_background_reachable(source, final_alpha, reachable, cancellation)?;
+    for index in 0..final_alpha.len() {
+        let source_alpha = source.as_raw()[index * 4 + 3];
+        if reachable[index] == 0 && final_alpha[index] > 0 && final_alpha[index] < source_alpha {
+            final_alpha[index] = source_alpha;
+            rgb_resample_alpha[index] = source_alpha;
+        }
+    }
+    Ok(())
+}
+
+fn harden_enclosed_graphics_transparency_v3(
+    source: &RgbaImage,
+    final_alpha: &mut [u8],
+    rgb_resample_alpha: &mut [u8],
+    reachable: &mut [u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    populate_graphics_background_reachable(source, final_alpha, reachable, cancellation)?;
+    for index in 0..final_alpha.len() {
+        let source_alpha = source.as_raw()[index * 4 + 3];
+        if reachable[index] == 0 && final_alpha[index] > 0 && final_alpha[index] < source_alpha {
+            final_alpha[index] = source_alpha;
+            rgb_resample_alpha[index] = source_alpha;
+        }
+    }
+    Ok(())
+}
+
+fn reconstructed_graphics_foreground(
+    actual: [u8; 4],
+    expected: [f32; 3],
+    matte: f32,
+    solid_foreground: Option<[u8; 3]>,
+) -> [u8; 3] {
+    if let Some(solid_foreground) = solid_foreground {
+        return solid_foreground;
+    }
+    let minimum = actual[..3].iter().copied().min().unwrap_or(0);
+    let maximum = actual[..3].iter().copied().max().unwrap_or(0);
+    if expected.iter().all(|channel| *channel >= 224.0)
+        && maximum <= 64
+        && maximum.saturating_sub(minimum) <= 32
+    {
+        return [0, 0, 0];
+    }
+    if expected.iter().all(|channel| *channel <= 31.0)
+        && minimum >= 191
+        && maximum.saturating_sub(minimum) <= 32
+    {
+        return [255, 255, 255];
+    }
+    std::array::from_fn(|channel| {
+        unmix_foreground_channel(actual[channel], expected[channel], matte)
+    })
+}
+
+/// Detects the special but common black-on-white or white-on-black case from
+/// strong foreground samples. A 96% neutral-endpoint vote is deliberately
+/// strict: ordinary colored graphics retain their reconstructed colors, while
+/// sparse raster noise in an otherwise monochrome mark cannot become colored
+/// dots in the cleaned result.
+fn detect_graphics_endpoint_foreground(
+    source: &RgbaImage,
+    surface: BackgroundSurface,
+    width_scale: f32,
+    height_scale: f32,
+    rgb_resample_alpha: &[u8],
+) -> Option<[u8; 3]> {
+    let width = source.width() as usize;
+    let mut strong_samples = 0_u64;
+    let mut dark_endpoint_votes = 0_u64;
+    let mut light_endpoint_votes = 0_u64;
+    for (index, pixel) in source.pixels().enumerate() {
+        if pixel[3] == 0 || u16::from(rgb_resample_alpha[index]) * 2 < u16::from(pixel[3]) {
+            continue;
+        }
+        strong_samples = strong_samples.saturating_add(1);
+        let x = index % width;
+        let y = index / width;
+        let expected = surface.unmix_color_at(x as f32 / width_scale, y as f32 / height_scale);
+        let minimum = pixel.0[..3].iter().copied().min().unwrap_or(0);
+        let maximum = pixel.0[..3].iter().copied().max().unwrap_or(0);
+        let neutral = maximum.saturating_sub(minimum) <= 24;
+        if neutral && maximum <= 160 && expected.iter().all(|channel| *channel >= 224.0) {
+            dark_endpoint_votes = dark_endpoint_votes.saturating_add(1);
+        }
+        if neutral && minimum >= 95 && expected.iter().all(|channel| *channel <= 31.0) {
+            light_endpoint_votes = light_endpoint_votes.saturating_add(1);
+        }
+    }
+    if strong_samples == 0 {
+        return None;
+    }
+    if dark_endpoint_votes.saturating_mul(100) >= strong_samples.saturating_mul(96) {
+        Some([0, 0, 0])
+    } else if light_endpoint_votes.saturating_mul(100) >= strong_samples.saturating_mul(96) {
+        Some([255, 255, 255])
+    } else {
+        None
+    }
+}
+
+/// Restores low-coverage samples only when they touch a measured foreground
+/// sample. This retains the source's one-pixel antialias ramp on fine rules and
+/// lettering without admitting isolated fitted-background noise. It never adds
+/// coverage where the color-unmix matte measured zero.
+fn restore_supported_graphics_antialias(
+    source: &RgbaImage,
+    surface: BackgroundSurface,
+    width_scale: f32,
+    height_scale: f32,
+    rgb_resample_alpha: &[u8],
+    final_alpha: &mut [u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    const STRONG_COVERAGE: u16 = 48;
+
+    let width = source.width() as usize;
+    let height = source.height() as usize;
+    let pixel_count = width.saturating_mul(height);
+    if rgb_resample_alpha.len() != pixel_count || final_alpha.len() != pixel_count {
+        return Err(InferenceError::InvalidOutput(
+            "graphics antialias planes do not match the decoded source".to_owned(),
+        ));
+    }
+    let source_bytes = source.as_raw();
+    for index in 0..pixel_count {
+        if index.is_multiple_of(4_096) {
+            ensure_not_cancelled(cancellation)?;
+        }
+        let support = rgb_resample_alpha[index];
+        if support == 0 || final_alpha[index] >= support {
+            continue;
+        }
+        let x = index % width;
+        let y = index / width;
+        let min_x = x.saturating_sub(1);
+        let max_x = (x + 1).min(width - 1);
+        let min_y = y.saturating_sub(1);
+        let max_y = (y + 1).min(height - 1);
+        let current = source.get_pixel(x as u32, y as u32).0;
+        let current_background =
+            surface.unmix_color_at(x as f32 / width_scale, y as f32 / height_scale);
+        let mut touches_foreground = false;
+        'neighbors: for neighbor_y in min_y..=max_y {
+            for neighbor_x in min_x..=max_x {
+                let neighbor = neighbor_y * width + neighbor_x;
+                if neighbor == index {
+                    continue;
+                }
+                let source_alpha = u16::from(source_bytes[neighbor * 4 + 3]);
+                if source_alpha != 0
+                    && u16::from(rgb_resample_alpha[neighbor]) * 255
+                        >= source_alpha * STRONG_COVERAGE
+                {
+                    let neighbor_pixel = source.get_pixel(neighbor_x as u32, neighbor_y as u32).0;
+                    let neighbor_background = surface.unmix_color_at(
+                        neighbor_x as f32 / width_scale,
+                        neighbor_y as f32 / height_scale,
+                    );
+                    if graphics_color_direction_matches(
+                        current,
+                        current_background,
+                        neighbor_pixel,
+                        neighbor_background,
+                    ) {
+                        touches_foreground = true;
+                        break 'neighbors;
+                    }
+                }
+            }
+        }
+        if touches_foreground {
+            final_alpha[index] = support;
+        }
+    }
+    Ok(())
+}
+
+fn graphics_color_direction_matches(
+    current: [u8; 4],
+    current_background: [f32; 3],
+    neighbor: [u8; 4],
+    neighbor_background: [f32; 3],
+) -> bool {
+    let mut dot = 0.0_f32;
+    let mut current_norm = 0.0_f32;
+    let mut neighbor_norm = 0.0_f32;
+    for channel in 0..3 {
+        let current_delta = f32::from(current[channel]) - current_background[channel];
+        let neighbor_delta = f32::from(neighbor[channel]) - neighbor_background[channel];
+        dot += current_delta * neighbor_delta;
+        current_norm += current_delta * current_delta;
+        neighbor_norm += neighbor_delta * neighbor_delta;
+    }
+    dot > 0.0
+        && current_norm > f32::EPSILON
+        && neighbor_norm > f32::EPSILON
+        && dot * dot >= 0.5 * current_norm * neighbor_norm
+}
+
+fn unmix_foreground_channel(pixel: u8, background: f32, matte: f32) -> u8 {
+    ((f32::from(pixel) - (1.0 - matte) * background.clamp(0.0, 255.0)) / matte)
+        .round()
+        .clamp(0.0, 255.0) as u8
+}
+
+fn background_unmix_matte(actual: [u8; 4], expected: [f32; 3]) -> f32 {
+    let mut matte = 0.0_f32;
+    for channel in 0..3 {
+        let pixel = f32::from(actual[channel]);
+        let background = expected[channel].clamp(0.0, 255.0);
+        // A fitted surface may land fractionally inside an encoded endpoint.
+        // Treat its last seven levels as that exact endpoint so harmless
+        // quantization noise cannot become a fully opaque topology barrier.
+        let background = if background >= 248.0 {
+            255.0
+        } else if background <= 7.0 {
+            0.0
+        } else {
+            background
+        };
+        let contribution = if pixel <= background {
+            if background <= f32::EPSILON {
+                0.0
+            } else {
+                (background - pixel) / background
+            }
+        } else if 255.0 - background <= f32::EPSILON {
+            0.0
+        } else {
+            (pixel - background) / (255.0 - background)
+        };
+        matte = matte.max(contribution);
+    }
+    let matte = matte.clamp(0.0, 1.0);
+    let near_black_on_bright = actual[..3].iter().all(|channel| *channel <= 31)
+        && expected.iter().all(|channel| *channel >= 224.0);
+    let near_white_on_dark = actual[..3].iter().all(|channel| *channel >= 224)
+        && expected.iter().all(|channel| *channel <= 31.0);
+    if matte >= 248.0 / 255.0 || near_black_on_bright || near_white_on_dark {
+        1.0
+    } else {
+        matte
+    }
+}
+
+fn weighted_rgb_distance(actual: [u8; 4], expected: [f32; 3]) -> f32 {
+    let red = f32::from(actual[0]) - expected[0];
+    let green = f32::from(actual[1]) - expected[1];
+    let blue = f32::from(actual[2]) - expected[2];
+    (0.2126 * red * red + 0.7152 * green * green + 0.0722 * blue * blue).sqrt()
+}
+
+fn preserve_enclosed_graphics_details(
+    source: &RgbaImage,
+    local_alpha: &mut [u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    let reachable = graphics_background_reachable(source, local_alpha, cancellation)?;
+    let source_bytes = source.as_raw();
+    for (index, alpha) in local_alpha.iter_mut().enumerate() {
+        if reachable[index] == 0 {
+            *alpha = source_bytes[index * 4 + 3];
+        }
+    }
+    Ok(())
+}
+
+fn graphics_background_reachable(
+    source: &RgbaImage,
+    local_alpha: &[u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<Vec<u8>, InferenceError> {
+    let width = source.width() as usize;
+    let height = source.height() as usize;
+    let pixel_count = width.saturating_mul(height);
+    if pixel_count != local_alpha.len() {
+        return Err(InferenceError::InvalidOutput(
+            "graphics alpha dimensions do not match the decoded source".to_owned(),
+        ));
+    }
+    if pixel_count > MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES {
+        return Err(InferenceError::GraphicsResourceLimit(format!(
+            "the {pixel_count}-pixel connectivity map alone exceeds the {}-byte scratch limit",
+            MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES
+        )));
+    }
+
+    let mut reachable = Vec::new();
+    reachable.try_reserve_exact(pixel_count).map_err(|_| {
+        InferenceError::GraphicsResourceLimit(format!(
+            "could not reserve {pixel_count} bytes for the connectivity map"
+        ))
+    })?;
+    reachable.resize(pixel_count, 0_u8);
+
+    populate_graphics_background_reachable(source, local_alpha, &mut reachable, cancellation)?;
+    Ok(reachable)
+}
+
+fn graphics_background_side_reachable(
+    source: &RgbaImage,
+    color_support: &[u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<Vec<u8>, InferenceError> {
+    let width = source.width() as usize;
+    let height = source.height() as usize;
+    let pixel_count = width.saturating_mul(height);
+    if pixel_count != color_support.len() {
+        return Err(InferenceError::InvalidOutput(
+            "graphics color-support dimensions do not match the decoded source".to_owned(),
+        ));
+    }
+    if pixel_count > MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES {
+        return Err(InferenceError::GraphicsResourceLimit(format!(
+            "the {pixel_count}-pixel connectivity map alone exceeds the {}-byte scratch limit",
+            MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES
+        )));
+    }
+
+    let mut reachable = Vec::new();
+    reachable.try_reserve_exact(pixel_count).map_err(|_| {
+        InferenceError::GraphicsResourceLimit(format!(
+            "could not reserve {pixel_count} bytes for the connectivity map"
+        ))
+    })?;
+    reachable.resize(pixel_count, 0_u8);
+    populate_graphics_reachable(
+        source,
+        color_support,
+        &mut reachable,
+        GraphicsConnectivity::BackgroundSide,
+        cancellation,
+    )?;
+    Ok(reachable)
+}
+
+#[derive(Clone, Copy)]
+enum GraphicsConnectivity {
+    AnyAttenuated,
+    BackgroundSide,
+}
+
+fn populate_graphics_background_reachable(
+    source: &RgbaImage,
+    local_alpha: &[u8],
+    reachable: &mut [u8],
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    populate_graphics_reachable(
+        source,
+        local_alpha,
+        reachable,
+        GraphicsConnectivity::AnyAttenuated,
+        cancellation,
+    )
+}
+
+fn populate_graphics_reachable(
+    source: &RgbaImage,
+    local_alpha: &[u8],
+    reachable: &mut [u8],
+    connectivity: GraphicsConnectivity,
+    cancellation: Option<&InferenceCancellation>,
+) -> Result<(), InferenceError> {
+    let width = source.width() as usize;
+    let height = source.height() as usize;
+    let pixel_count = width.saturating_mul(height);
+    if pixel_count != local_alpha.len() || pixel_count != reachable.len() {
+        return Err(InferenceError::InvalidOutput(
+            "graphics connectivity planes do not match the decoded source".to_owned(),
+        ));
+    }
+    reachable.fill(0);
+
+    let max_frontier_entries =
+        (MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES - pixel_count) / std::mem::size_of::<u32>();
+    let initial_frontier = width
+        .saturating_mul(2)
+        .saturating_add(height.saturating_mul(2))
+        .min(max_frontier_entries);
+    let mut frontier = VecDeque::<u32>::new();
+    frontier.try_reserve_exact(initial_frontier).map_err(|_| {
+        InferenceError::GraphicsResourceLimit(format!(
+            "could not reserve {initial_frontier} connectivity frontier entries"
+        ))
+    })?;
+    if frontier.capacity() > max_frontier_entries {
+        return Err(InferenceError::GraphicsResourceLimit(format!(
+            "the connectivity frontier exceeded the {}-byte scratch limit",
+            MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES
+        )));
+    }
+
+    let source_bytes = source.as_raw();
+
+    for x in 0..width {
+        enqueue_graphics_background(
+            x,
+            source_bytes,
+            local_alpha,
+            reachable,
+            &mut frontier,
+            max_frontier_entries,
+            connectivity,
+        )?;
+        enqueue_graphics_background(
+            (height - 1) * width + x,
+            source_bytes,
+            local_alpha,
+            reachable,
+            &mut frontier,
+            max_frontier_entries,
+            connectivity,
+        )?;
+    }
+    for y in 1..height.saturating_sub(1) {
+        enqueue_graphics_background(
+            y * width,
+            source_bytes,
+            local_alpha,
+            reachable,
+            &mut frontier,
+            max_frontier_entries,
+            connectivity,
+        )?;
+        enqueue_graphics_background(
+            y * width + width - 1,
+            source_bytes,
+            local_alpha,
+            reachable,
+            &mut frontier,
+            max_frontier_entries,
+            connectivity,
+        )?;
+    }
+
+    let mut processed = 0_usize;
+    while let Some(index) = frontier.pop_front() {
+        processed += 1;
+        if processed.is_multiple_of(4_096) {
+            ensure_not_cancelled(cancellation)?;
+        }
+        let index = index as usize;
+        let x = index % width;
+        let y = index / width;
+        if x > 0 {
+            enqueue_graphics_background(
+                index - 1,
+                source_bytes,
+                local_alpha,
+                reachable,
+                &mut frontier,
+                max_frontier_entries,
+                connectivity,
+            )?;
+        }
+        if x + 1 < width {
+            enqueue_graphics_background(
+                index + 1,
+                source_bytes,
+                local_alpha,
+                reachable,
+                &mut frontier,
+                max_frontier_entries,
+                connectivity,
+            )?;
+        }
+        if y > 0 {
+            enqueue_graphics_background(
+                index - width,
+                source_bytes,
+                local_alpha,
+                reachable,
+                &mut frontier,
+                max_frontier_entries,
+                connectivity,
+            )?;
+        }
+        if y + 1 < height {
+            enqueue_graphics_background(
+                index + width,
+                source_bytes,
+                local_alpha,
+                reachable,
+                &mut frontier,
+                max_frontier_entries,
+                connectivity,
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
+fn enqueue_graphics_background(
+    index: usize,
+    source_bytes: &[u8],
+    local_alpha: &[u8],
+    reachable: &mut [u8],
+    frontier: &mut VecDeque<u32>,
+    max_frontier_entries: usize,
+    connectivity: GraphicsConnectivity,
+) -> Result<(), InferenceError> {
+    if reachable[index] != 0 {
+        return Ok(());
+    }
+    let source_alpha = source_bytes[index * 4 + 3];
+    let traversable = match connectivity {
+        GraphicsConnectivity::AnyAttenuated => {
+            source_alpha == 0 || local_alpha[index] < source_alpha
+        }
+        GraphicsConnectivity::BackgroundSide => {
+            source_alpha == 0 || graphics_background_side(source_alpha, local_alpha[index])
+        }
+    };
+    if !traversable {
+        return Ok(());
+    }
+    if frontier.len() == max_frontier_entries {
+        return Err(InferenceError::GraphicsResourceLimit(format!(
+            "the connectivity frontier exceeded the {}-byte scratch limit",
+            MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES
+        )));
+    }
+    if frontier.len() == frontier.capacity() {
+        let remaining = max_frontier_entries.saturating_sub(frontier.capacity());
+        let additional = frontier.capacity().max(1_024).min(remaining);
+        if additional == 0 {
+            return Err(InferenceError::GraphicsResourceLimit(format!(
+                "the connectivity frontier exceeded the {}-byte scratch limit",
+                MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES
+            )));
+        }
+        frontier.try_reserve_exact(additional).map_err(|_| {
+            InferenceError::GraphicsResourceLimit(
+                "could not grow the connectivity frontier".to_owned(),
+            )
+        })?;
+        if frontier.capacity() > max_frontier_entries {
+            return Err(InferenceError::GraphicsResourceLimit(format!(
+                "the connectivity frontier exceeded the {}-byte scratch limit",
+                MAX_GRAPHICS_CONNECTIVITY_SCRATCH_BYTES
+            )));
+        }
+    }
+    let index = u32::try_from(index).map_err(|_| {
+        InferenceError::GraphicsResourceLimit(
+            "connectivity index cannot be represented on this target".to_owned(),
+        )
+    })?;
+    reachable[index as usize] = GRAPHICS_EXTERIOR_REACHABLE;
+    frontier.push_back(index);
+    Ok(())
+}
+
+#[cfg(test)]
+fn remove_graphics_background(
+    image: &DynamicImage,
+    strength: u8,
+    preserve_enclosed_details: bool,
+) -> Result<RgbaImage, InferenceError> {
+    let source = image.to_rgba8();
+    let alpha = graphics_background_alpha(&source, strength, preserve_enclosed_details, None)?;
+    Ok(BackgroundPrediction {
+        source,
+        alpha,
+        rgb_resample_alpha: None,
+        original_source: None,
+    }
+    .into_rgba())
 }
 
 const SURFACE_TERM_COUNT: usize = 10;
@@ -1693,7 +3360,7 @@ struct BackgroundSurface {
 }
 
 impl BackgroundSurface {
-    fn estimate(image: &image::RgbImage) -> Self {
+    fn estimate(image: &RgbaImage) -> Self {
         let samples = surface_samples(image);
         Self {
             coefficients: fit_surface(&samples),
@@ -1717,6 +3384,18 @@ impl BackgroundSurface {
                 .map(|(term, coefficient)| term * coefficient[channel])
                 .sum::<f64>()
                 .clamp(0.0, 255.0) as f32;
+        }
+        color
+    }
+
+    fn unmix_color_at(self, horizontal: f32, vertical: f32) -> [f32; 3] {
+        let mut color = self.color_at(horizontal, vertical);
+        for (channel, value) in color.iter_mut().enumerate() {
+            if self.corners.iter().all(|corner| corner[channel] >= 240.0) {
+                *value = 255.0;
+            } else if self.corners.iter().all(|corner| corner[channel] <= 15.0) {
+                *value = 0.0;
+            }
         }
         color
     }
@@ -1745,7 +3424,7 @@ fn surface_terms(horizontal: f64, vertical: f64) -> [f64; SURFACE_TERM_COUNT] {
     ]
 }
 
-fn surface_samples(image: &image::RgbImage) -> Vec<SurfaceSample> {
+fn surface_samples(image: &RgbaImage) -> Vec<SurfaceSample> {
     let width = image.width();
     let height = image.height();
     let patch_width = (width / 50).clamp(1, 16).min(width);
@@ -1774,7 +3453,11 @@ fn surface_samples(image: &image::RgbImage) -> Vec<SurfaceSample> {
         let pixel = image.get_pixel(x, y).0;
         samples.push(SurfaceSample {
             terms: surface_terms(horizontal, vertical),
-            color: pixel.map(f64::from),
+            color: [
+                f64::from(pixel[0]),
+                f64::from(pixel[1]),
+                f64::from(pixel[2]),
+            ],
         });
     };
 
@@ -1909,7 +3592,7 @@ fn solve_surface(
         .then_some(coefficients)
 }
 
-fn estimate_corner_colors(image: &image::RgbImage) -> [[f32; 3]; 4] {
+fn estimate_corner_colors(image: &RgbaImage) -> [[f32; 3]; 4] {
     let patch_width = (image.width() / 20).clamp(1, 32);
     let patch_height = (image.height() / 20).clamp(1, 32);
     [
@@ -1939,7 +3622,7 @@ fn estimate_corner_colors(image: &image::RgbImage) -> [[f32; 3]; 4] {
 }
 
 fn median_patch(
-    image: &image::RgbImage,
+    image: &RgbaImage,
     start_x: u32,
     start_y: u32,
     width: u32,
@@ -2319,6 +4002,8 @@ mod tests {
         let prediction = BackgroundPrediction {
             source: source.clone(),
             alpha,
+            rgb_resample_alpha: None,
+            original_source: None,
         };
         assert_eq!(prediction.dimensions(), (2, 2));
         let rendered = prediction.into_rgba();
@@ -2414,7 +4099,9 @@ mod tests {
         }
         fixture.put_pixel(80, 60, image::Rgba([28, 35, 44, 128]));
 
-        let output = remove_graphics_background(&DynamicImage::ImageRgba8(fixture.clone()), 50);
+        let output =
+            remove_graphics_background(&DynamicImage::ImageRgba8(fixture.clone()), 50, false)
+                .expect("remove smooth background");
 
         assert_eq!(output.dimensions(), fixture.dimensions());
         assert_eq!(&output.get_pixel(0, 0).0[..3], &[90, 145, 210]);
@@ -2423,6 +4110,396 @@ mod tests {
         assert!(output.get_pixel(100, 60)[3] >= 250);
         assert!(output.get_pixel(80, 60)[3] <= 128);
         assert_eq!(&output.get_pixel(100, 34).0[..3], &[20, 28, 38]);
+    }
+
+    #[test]
+    fn graphics_edge_policy_preserves_enclosed_matching_details() {
+        let mut fixture = RgbaImage::from_pixel(96, 80, image::Rgba([250, 250, 250, 255]));
+        for y in 16..64 {
+            for x in 18..78 {
+                fixture.put_pixel(x, y, image::Rgba([5, 5, 5, 255]));
+            }
+        }
+        for y in 25..55 {
+            for x in 28..68 {
+                fixture.put_pixel(x, y, image::Rgba([250, 250, 250, 255]));
+            }
+        }
+        fixture.put_pixel(48, 40, image::Rgba([250, 250, 250, 91]));
+
+        let legacy =
+            remove_graphics_background(&DynamicImage::ImageRgba8(fixture.clone()), 50, false)
+                .expect("legacy graphics mask");
+        let protected =
+            remove_graphics_background(&DynamicImage::ImageRgba8(fixture.clone()), 50, true)
+                .expect("edge-connected graphics mask");
+
+        assert_eq!(legacy.get_pixel(0, 0)[3], 0);
+        assert_eq!(protected.get_pixel(0, 0)[3], 0);
+        assert_eq!(legacy.get_pixel(40, 35)[3], 0);
+        assert_eq!(protected.get_pixel(40, 35)[3], 255);
+        assert_eq!(protected.get_pixel(48, 40)[3], 91);
+        assert_eq!(protected.get_pixel(20, 20)[3], 255);
+        for (source, output) in fixture.pixels().zip(protected.pixels()) {
+            assert_eq!(&source.0[..3], &output.0[..3]);
+            assert!(output[3] <= source[3]);
+        }
+    }
+
+    #[test]
+    fn graphics_unmix_recovers_a_known_foreground_and_recomposes_within_one_byte() {
+        let background = [255.0, 255.0, 255.0];
+        let pixel = [128, 128, 128, 255];
+        let matte = background_unmix_matte(pixel, background);
+        assert!((matte - 127.0 / 255.0).abs() <= f32::EPSILON);
+        for channel in 0..3 {
+            let foreground = unmix_foreground_channel(pixel[channel], background[channel], matte);
+            assert_eq!(foreground, 0);
+            let recomposed = f32::from(foreground) * matte + background[channel] * (1.0 - matte);
+            assert!((recomposed.round() - f32::from(pixel[channel])).abs() <= 1.0);
+        }
+        assert_eq!(background_unmix_matte([0, 0, 0, 255], background), 1.0);
+        assert_eq!(
+            background_unmix_matte([15, 20, 25, 180], [245.0, 245.0, 245.0]),
+            1.0
+        );
+    }
+
+    #[test]
+    fn graphics_unmix_restores_antialias_rgb_and_keeps_strength_out_of_color() {
+        let mut fixture = RgbaImage::from_pixel(96, 96, image::Rgba([255, 255, 255, 255]));
+        let center = 47.5_f32;
+        let radius = 27.0_f32;
+        for y in 0..fixture.height() {
+            for x in 0..fixture.width() {
+                let dx = x as f32 - center;
+                let dy = y as f32 - center;
+                let coverage = (radius + 0.75 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+                let value = (255.0 * (1.0 - coverage)).round() as u8;
+                fixture.put_pixel(x, y, image::Rgba([value, value, value, 255]));
+            }
+        }
+
+        let mut outputs = Vec::new();
+        for strength in [0, 50, 100] {
+            let mut source = fixture.clone();
+            let matte = graphics_background_unmix(&mut source, strength, false, None)
+                .expect("clean antialias matte");
+            outputs.push(BackgroundPrediction {
+                source,
+                alpha: matte.alpha,
+                rgb_resample_alpha: Some(matte.rgb_resample_alpha),
+                original_source: None,
+            });
+        }
+
+        let rgb_planes = outputs
+            .iter()
+            .map(|prediction| {
+                prediction
+                    .source
+                    .pixels()
+                    .flat_map(|pixel| pixel.0[..3].iter().copied())
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(rgb_planes[0], rgb_planes[1]);
+        assert_eq!(rgb_planes[1], rgb_planes[2]);
+
+        let middle = &outputs[1];
+        let partial = middle
+            .alpha
+            .values()
+            .iter()
+            .enumerate()
+            .filter(|(_, alpha)| **alpha > 0 && **alpha < 255)
+            .collect::<Vec<_>>();
+        assert!(partial.len() >= 100, "expected a feathered curved edge");
+        let distinct = partial
+            .iter()
+            .map(|(_, alpha)| **alpha)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(distinct.len() >= 8, "expected multiple antialias levels");
+        for (index, _) in partial {
+            let pixel = middle.source.as_raw()[index * 4..index * 4 + 3].to_vec();
+            assert!(
+                pixel.iter().all(|channel| *channel <= 1),
+                "pale RGB fringe at {index}"
+            );
+        }
+        for index in 0..outputs[0].alpha.values().len() {
+            assert!(outputs[0].alpha.values()[index] >= outputs[1].alpha.values()[index]);
+            assert!(outputs[1].alpha.values()[index] >= outputs[2].alpha.values()[index]);
+        }
+    }
+
+    #[test]
+    fn graphics_unmix_keeps_low_coverage_samples_on_one_pixel_diagonals() {
+        let mut fixture = RgbaImage::from_pixel(64, 64, image::Rgba([255, 255, 255, 255]));
+        for coordinate in 8..56 {
+            fixture.put_pixel(coordinate, coordinate, image::Rgba([60, 60, 60, 255]));
+            fixture.put_pixel(
+                coordinate,
+                coordinate + 1,
+                image::Rgba([220, 220, 220, 255]),
+            );
+            fixture.put_pixel(
+                coordinate + 1,
+                coordinate,
+                image::Rgba([235, 235, 235, 255]),
+            );
+        }
+        fixture.put_pixel(4, 50, image::Rgba([220, 220, 220, 255]));
+
+        let mut source = fixture.clone();
+        let matte = graphics_background_unmix(&mut source, 50, false, None)
+            .expect("clean thin diagonal matte");
+        let index = |x: usize, y: usize| y * 64 + x;
+        assert_eq!(matte.alpha.values()[index(30, 31)], 35);
+        assert_eq!(matte.alpha.values()[index(31, 30)], 20);
+        assert!(
+            matte.alpha.values()[index(4, 50)] < 35,
+            "an isolated background-fit deviation must not be restored to full color support"
+        );
+        assert_eq!(source.get_pixel(30, 31).0[..3], [0, 0, 0]);
+        assert_eq!(source.get_pixel(31, 30).0[..3], [0, 0, 0]);
+
+        for (sample_index, (input, (cleaned, alpha))) in fixture
+            .pixels()
+            .zip(source.pixels().zip(matte.alpha.values()))
+            .enumerate()
+        {
+            if sample_index == index(4, 50) {
+                continue;
+            }
+            let alpha = f32::from(*alpha) / 255.0;
+            for channel in 0..3 {
+                let recomposed = f32::from(cleaned[channel]) * alpha + 255.0 * (1.0 - alpha);
+                assert!(
+                    (recomposed.round() - f32::from(input[channel])).abs() <= 1.0,
+                    "thin-line sample did not recompose: input={input:?} cleaned={cleaned:?} alpha={alpha}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn clean_edge_connectivity_protects_inner_white_and_its_antialias() {
+        let mut fixture = RgbaImage::from_pixel(72, 64, image::Rgba([255, 255, 255, 255]));
+        for y in 12..52 {
+            for x in 12..60 {
+                fixture.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+            }
+        }
+        for y in 21..43 {
+            for x in 22..50 {
+                fixture.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+        for y in 20..44 {
+            fixture.put_pixel(21, y, image::Rgba([128, 128, 128, 255]));
+            fixture.put_pixel(50, y, image::Rgba([128, 128, 128, 255]));
+        }
+
+        let mut all_matching_source = fixture.clone();
+        let all_matching = graphics_background_unmix(&mut all_matching_source, 50, false, None)
+            .expect("all-matching clean matte");
+        let mut protected_source = fixture.clone();
+        let protected = graphics_background_unmix(&mut protected_source, 50, true, None)
+            .expect("edge-connected clean matte");
+
+        assert_eq!(all_matching.alpha.values()[32 * 72 + 32], 0);
+        assert_eq!(protected.alpha.values()[32 * 72 + 32], 255);
+        assert_eq!(protected.alpha.values()[30 * 72 + 21], 255);
+        assert_eq!(protected_source.get_pixel(21, 30).0, [128, 128, 128, 255]);
+        assert_eq!(protected_source.get_pixel(12, 30).0, [0, 0, 0, 255]);
+        assert_eq!(protected.alpha.values()[0], 0);
+    }
+
+    #[test]
+    fn graphics_unmix_v2_hardens_only_the_foreground_side_and_fills_pinholes() {
+        let mut fixture = RgbaImage::from_pixel(64, 64, image::Rgba([255, 255, 255, 255]));
+        for y in 12..52 {
+            for x in 12..52 {
+                fixture.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+            }
+        }
+        for y in 22..42 {
+            for x in 22..42 {
+                fixture.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+            fixture.put_pixel(21, y, image::Rgba([128, 128, 128, 255]));
+        }
+        fixture.put_pixel(11, 30, image::Rgba([220, 220, 220, 255]));
+        fixture.put_pixel(12, 30, image::Rgba([128, 128, 128, 255]));
+        fixture.put_pixel(13, 30, image::Rgba([80, 80, 80, 255]));
+        fixture.put_pixel(16, 24, image::Rgba([250, 250, 250, 255]));
+
+        let mut v1_source = fixture.clone();
+        let v1 =
+            graphics_background_unmix(&mut v1_source, 50, true, None).expect("V1 graphics matte");
+        let mut v2_source = fixture;
+        let v2 = graphics_background_unmix_v2(&mut v2_source, 50, true, None)
+            .expect("V2 graphics matte");
+        let index = |x: usize, y: usize| y * 64 + x;
+
+        assert!(
+            v2.alpha.values()[index(11, 30)] > 0 && v2.alpha.values()[index(11, 30)] < 128,
+            "the outward edge must retain partial coverage"
+        );
+        assert!(
+            v2.alpha.values()[index(12, 30)] < 255,
+            "the background half of the fitted edge must remain feathered"
+        );
+        assert_eq!(v2.alpha.values()[index(13, 30)], 255);
+        assert_eq!(v2_source.get_pixel(13, 30).0, [0, 0, 0, 255]);
+        assert!(v1.alpha.values()[index(13, 30)] < 255);
+
+        assert_eq!(v2.alpha.values()[index(16, 24)], 255);
+        assert_eq!(v2_source.get_pixel(16, 24).0, [0, 0, 0, 255]);
+        assert_eq!(v1_source.get_pixel(16, 24).0, [250, 250, 250, 255]);
+
+        assert_eq!(v2.alpha.values()[index(30, 30)], 255);
+        assert_eq!(v2_source.get_pixel(30, 30).0, [255, 255, 255, 255]);
+        assert_eq!(v2.alpha.values()[index(21, 30)], 255);
+        assert_eq!(v2_source.get_pixel(21, 30).0, [255, 255, 255, 255]);
+
+        let mut identity = Sha256::new();
+        identity.update(v2_source.as_raw());
+        identity.update(v2.alpha.values());
+        identity.update(v2.rgb_resample_alpha.values());
+        assert_eq!(
+            format!("{:x}", identity.finalize()),
+            "b87cc447c831e209750e55bb8cbfaa79dede611a8c6f85ee0af7c672d5826695"
+        );
+    }
+
+    #[test]
+    fn graphics_unmix_v3_keeps_smooth_outer_curves_and_clean_opaque_inner_edges() {
+        const SIDE: u32 = 96;
+        const CENTER: f32 = 48.0;
+        const SAMPLE_SIDE: u32 = 8;
+        let dot_centers = [
+            (75.0_f32, 48.0_f32),
+            (21.0, 48.0),
+            (48.0, 75.0),
+            (48.0, 21.0),
+        ];
+        let mut fixture = RgbaImage::from_fn(SIDE, SIDE, |x, y| {
+            let mut black_samples = 0_u32;
+            for sample_y in 0..SAMPLE_SIDE {
+                for sample_x in 0..SAMPLE_SIDE {
+                    let sample_x = x as f32 + (sample_x as f32 + 0.5) / SAMPLE_SIDE as f32;
+                    let sample_y = y as f32 + (sample_y as f32 + 0.5) / SAMPLE_SIDE as f32;
+                    let radius = ((sample_x - CENTER).powi(2) + (sample_y - CENTER).powi(2)).sqrt();
+                    let intentional_dot = dot_centers.iter().any(|(dot_x, dot_y)| {
+                        (sample_x - dot_x).powi(2) + (sample_y - dot_y).powi(2) <= 2.0_f32.powi(2)
+                    });
+                    black_samples += u32::from((20.0..=34.0).contains(&radius) && !intentional_dot);
+                }
+            }
+            let black_coverage = black_samples as f32 / (SAMPLE_SIDE * SAMPLE_SIDE) as f32;
+            let value = (255.0 * (1.0 - black_coverage)).round() as u8;
+            image::Rgba([value, value, value, 255])
+        });
+        let pinhole = (65_u32, 67_u32);
+        fixture.put_pixel(pinhole.0, pinhole.1, image::Rgba([255, 255, 255, 255]));
+
+        let mut v1_source = fixture.clone();
+        let v1 = graphics_background_unmix(&mut v1_source, 50, true, None)
+            .expect("V1 smooth-circle matte");
+        let mut v3_source = fixture;
+        let v3 = graphics_background_unmix_v3(&mut v3_source, 50, true, None)
+            .expect("V3 smooth-circle matte");
+
+        let mut outer_alpha_levels = std::collections::BTreeSet::new();
+        let mut inner_rgb_levels = std::collections::BTreeSet::new();
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                let index = y as usize * SIDE as usize + x as usize;
+                let radius = (((x as f32 + 0.5) - CENTER).powi(2)
+                    + ((y as f32 + 0.5) - CENTER).powi(2))
+                .sqrt();
+                if radius >= 33.5 && v1.alpha.values()[index] > 0 && v1.alpha.values()[index] < 255
+                {
+                    assert_eq!(
+                        v3.alpha.values()[index],
+                        v1.alpha.values()[index],
+                        "V3 changed continuous exterior coverage at ({x}, {y})"
+                    );
+                    outer_alpha_levels.insert(v3.alpha.values()[index]);
+                }
+                if (18.5..=21.5).contains(&radius) {
+                    let pixel = v3_source.get_pixel(x, y);
+                    assert_eq!(v3.alpha.values()[index], 255, "inward fade at ({x}, {y})");
+                    assert_eq!(pixel[0], pixel[1]);
+                    assert_eq!(pixel[1], pixel[2]);
+                    if pixel[0] > 0 && pixel[0] < 255 {
+                        inner_rgb_levels.insert(pixel[0]);
+                    }
+                }
+            }
+        }
+        assert!(
+            outer_alpha_levels.len() >= 8,
+            "V3 exterior curve collapsed to {outer_alpha_levels:?}"
+        );
+        assert!(
+            inner_rgb_levels.len() >= 4,
+            "V3 protected curve lost its opaque RGB coverage ramp: {inner_rgb_levels:?}"
+        );
+        for (x, y) in dot_centers {
+            let pixel = v3_source.get_pixel(x as u32, y as u32);
+            assert_eq!(
+                v3.alpha.values()[y as usize * SIDE as usize + x as usize],
+                255
+            );
+            assert!(pixel[0] >= 248, "intentional dot at ({x}, {y}) was filled");
+        }
+        assert_eq!(v3_source.get_pixel(pinhole.0, pinhole.1).0, [0, 0, 0, 255]);
+
+        let exterior = graphics_background_reachable(&v3_source, v3.alpha.values(), None)
+            .expect("V3 exterior connectivity");
+        for (index, alpha) in v3.alpha.values().iter().copied().enumerate() {
+            if alpha > 0 && alpha < 255 {
+                assert_eq!(
+                    exterior[index], GRAPHICS_EXTERIOR_REACHABLE,
+                    "V3 left enclosed partial alpha at index {index}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn graphics_unmix_v3_falls_back_exactly_to_v1_for_colored_artwork() {
+        let mut fixture = RgbaImage::from_pixel(64, 48, image::Rgba([250, 250, 250, 255]));
+        for y in 10..38 {
+            for x in 8..28 {
+                fixture.put_pixel(x, y, image::Rgba([220, 30, 45, 255]));
+            }
+            for x in 36..56 {
+                fixture.put_pixel(x, y, image::Rgba([20, 80, 220, 255]));
+            }
+        }
+        for y in 17..31 {
+            for x in 14..22 {
+                fixture.put_pixel(x, y, image::Rgba([250, 250, 250, 255]));
+            }
+        }
+
+        let mut v1_source = fixture.clone();
+        let v1 = graphics_background_unmix(&mut v1_source, 50, true, None)
+            .expect("V1 colored-graphics matte");
+        let mut v3_source = fixture;
+        let v3 = graphics_background_unmix_v3(&mut v3_source, 50, true, None)
+            .expect("V3 colored-graphics fallback");
+
+        assert_eq!(v3_source, v1_source);
+        assert_eq!(v3.alpha.values(), v1.alpha.values());
+        assert_eq!(
+            v3.rgb_resample_alpha.values(),
+            v1.rgb_resample_alpha.values()
+        );
     }
 
     #[test]
