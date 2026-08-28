@@ -57,7 +57,7 @@ jobs:
           scripts/build-ort-macos-intel.sh "$RUNNER_TEMP/ort-build"
           echo "ORT_LIB_LOCATION=$RUNNER_TEMP/ort-build/onnxruntime/build/MacOS/Release" >> "$GITHUB_ENV"
           echo "ORT_LIB_PROFILE=Release" >> "$GITHUB_ENV"
-      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
