@@ -19,7 +19,7 @@ repository = "https://github.com/example/bg-destroyer-9000"
 
 [workspace.dependencies]
 anyhow = "1.0.100"
-base64 = "0.22.1"
+base64 = "0.23.1"
 futures-util = "0.3.31"
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "tiff", "webp"] }
 kamadak-exif = "0.6.1"
