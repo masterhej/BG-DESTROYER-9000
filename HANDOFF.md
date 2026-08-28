@@ -6,6 +6,16 @@ for `native-shell` (AppImage/.deb/.rpm/Windows/macOS packaged smokes) and the
 `reproducible-{linux,macos,windows}` jobs. External blockers remain AVIF archives,
 model promotion, HEIC legal clearance, and release signing credentials.
 
+## 2026-08-28 — Hosted CI infrastructure blocker
+
+- Outcome: commit `13f9caf` pushed to `main`; hosted runs `33151264489` (push) and
+  `33151378317` (workflow_dispatch) both failed in ~2s with zero steps and empty
+  `runner_name` on all jobs. Actions permissions API reports enabled; likely
+  private-repo minute/quota or org runner policy.
+- Files: `plan.md` (blocker evidence on lines 306, 309, 311).
+- Next task: resolve GitHub Actions billing/quota, re-run CI, then continue AVIF
+  line 42 or section 4 signing when credentials exist.
+
 ## 2026-08-28 — Local CI preflight gates green
 
 - Outcome: frontend check/build/test (88), workspace Clippy/tests, codec qualification
