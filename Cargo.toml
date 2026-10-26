@@ -24,7 +24,7 @@ futures-util = "0.3.31"
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "tiff", "webp"] }
 kamadak-exif = "0.6.1"
 num_cpus = "1.17.0"
-ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-27"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-27"] }
 reqwest = { version = "0.12.24", default-features = false, features = ["blocking", "rustls-tls"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
@@ -33,7 +33,7 @@ tempfile = "3.23.0"
 thiserror = "2.0.17"
 tiff = { version = "=0.11.3", default-features = false }
 tracing = "0.1.41"
-unicode-normalization = "=0.1.25"
+unicode-normalization = "=0.1.26"
 uuid = { version = "1.18.1", features = ["v4", "serde"] }
 notify = "7.0.0"
 walkdir = "2.5.0"
