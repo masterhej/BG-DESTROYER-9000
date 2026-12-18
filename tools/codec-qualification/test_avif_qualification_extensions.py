@@ -9,7 +9,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import codec_v2 as common  # noqa: E402
+import avif_case_worker_client as worker_client  # noqa: E402
 import fuzz_avif_production_entry as fuzz  # noqa: E402
+import run_avif_case_worker_fuzz_executor as worker_fuzz_executor  # noqa: E402
+import run_avif_production_entry_fuzz_v1 as production_fuzz  # noqa: E402
+import validate_avif_cve_review_v1 as cve_review  # noqa: E402
 import validate_external_fixture_license as license_validator  # noqa: E402
 from test_run_avif_independent_join_v2 import (  # noqa: E402
     _replace_bound_independent_decoder,
@@ -152,6 +156,84 @@ class AvifProductionEntryFuzzTests(unittest.TestCase):
             )
             self.assertEqual(len(decoded["cases"]), len(fuzz.MALFORMED_CASES))
             self.assertFalse(decoded["promotion_evidence_eligible"])
+
+
+class AvifProductionEntrySecurityReportTests(unittest.TestCase):
+    def test_dry_run_report_round_trips(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fuzz.write_corpus(root)
+            report = production_fuzz.build_dry_run_report(root)
+            decoded = production_fuzz.decode_report(common.canonical_bytes(report), corpus_root=root)
+            self.assertEqual(decoded["execution_mode"], "dry-run")
+            self.assertFalse(decoded["promotion_evidence_eligible"])
+            self.assertTrue(all(case["outcome"] == "not-executed" for case in decoded["case_results"]))
+
+    def test_mock_executor_records_handled_rejections(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fuzz.write_corpus(root)
+            executor = root / "mock-executor.sh"
+            executor.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            executor.chmod(0o755)
+            report = production_fuzz.execute_corpus(
+                root,
+                executor,
+                timeout_ms=production_fuzz.DEFAULT_TIMEOUT_MS,
+                require_sanitizers=False,
+            )
+            decoded = production_fuzz.decode_report(common.canonical_bytes(report), corpus_root=root)
+            self.assertEqual(decoded["execution_mode"], "native-executor")
+            self.assertTrue(
+                all(case["outcome"] == "handled-rejection" for case in decoded["case_results"])
+            )
+            self.assertEqual(decoded["retained_regressions"], [])
+
+
+class AvifCveReviewEvidenceTests(unittest.TestCase):
+    def test_pending_cve_review_round_trips(self) -> None:
+        evidence = cve_review.build_evidence()
+        decoded = cve_review.decode_evidence(common.canonical_bytes(evidence))
+        self.assertFalse(decoded["human_cve_review_approval"])
+        self.assertFalse(decoded["promotion_evidence_eligible"])
+        self.assertEqual(decoded["review_status"], "pending")
+
+    def test_claimed_human_cve_approval_is_rejected(self) -> None:
+        evidence = cve_review.build_evidence()
+        evidence["human_cve_review_approval"] = True
+        evidence["evidence_sha256"] = cve_review.evidence_sha256(evidence)
+        with self.assertRaisesRegex(common.CodecV2Error, "human approval"):
+            cve_review.decode_evidence(common.canonical_bytes(evidence))
+
+
+class AvifCaseWorkerClientTests(unittest.TestCase):
+    def test_decode_request_frame_matches_protocol(self) -> None:
+        payload = b"\x00\x00\x00\x08ftyp"
+        frame = worker_client.build_decode_request(payload)
+        self.assertTrue(frame.startswith(worker_client.REQUEST_MAGIC))
+        self.assertEqual(frame[10], worker_client.OPERATION_DECODE)
+        self.assertEqual(frame[24:], payload)
+
+    def test_response_status_parses_rejected(self) -> None:
+        header = bytearray(worker_client.RESPONSE_HEADER_BYTES)
+        header[0:8] = worker_client.RESPONSE_MAGIC
+        header[8:10] = (1).to_bytes(2, "big")
+        header[10] = worker_client.STATUS_REJECTED
+        self.assertEqual(worker_client.response_status(bytes(header)), worker_client.STATUS_REJECTED)
+
+
+class AvifCaseWorkerFuzzExecutorTests(unittest.TestCase):
+    def test_empty_payload_is_treated_as_pre_worker_rejection(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            payload = Path(directory) / "empty.bin"
+            payload.write_bytes(b"")
+            exit_code, message = worker_fuzz_executor.run_case(
+                Path("/nonexistent/worker"),
+                payload,
+                timeout_seconds=worker_fuzz_executor.DEFAULT_TIMEOUT_SECONDS,
+            )
+            self.assertEqual(exit_code, 0)
+            self.assertIn("empty-input-skipped", message)
 
 
 class AvifSemanticEvidenceTests(unittest.TestCase):

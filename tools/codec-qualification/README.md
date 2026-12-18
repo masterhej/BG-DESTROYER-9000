@@ -213,6 +213,26 @@ Additional AVIF qualification diagnostics now live beside the existing probes:
   corpus index plus optional malformed-input corpus materialization
   (`--write-corpus`, `--validate-corpus`). Native sanitizer execution against the
   production decode entry point remains outstanding.
+- `tools/codec-qualification/run_avif_production_entry_fuzz_v1.py`: dry-run or
+  executor-backed security reports over the malformed-input corpus
+  (`--dry-run`, `--execute`, `--require-sanitizers`). Reports remain
+  qualification-only and do not satisfy the registry security bridge.
+- `tools/codec-qualification/validate_avif_cve_review_v1.py`: pending CVE review
+  evidence binding pinned component revisions and the registry cutoff without
+  claiming human approval.
+- `tools/codec-qualification/fetch_avif_source_archives.sh`: download and
+  hash-verify the three pinned libavif/dav1d/libaom archives into an external
+  cache outside the repository.
+- `tools/codec-qualification/avif_case_worker_client.py` and
+  `run_avif_case_worker_fuzz_executor.py`: qualification-only malformed-input
+  adapter for the gated `bg-avif-case-worker` decode protocol once a native
+  worker binary exists. The shell wrapper
+  `run_avif_case_worker_fuzz_executor.sh` matches the
+  `run_avif_production_entry_fuzz_v1.py --execute` calling convention when
+  `BG_DESTROYER_AVIF_CASE_WORKER_BIN` is set.
+
+Toolchain and archive blockers for the v4 rebuild are documented in
+`../../docs/codec-qualification/avif-v4-linux-toolchain-blocker.md`.
 
 See `docs/codec-qualification/external-fixture-license-contract.md`.
 
@@ -671,13 +691,21 @@ Those lists are intentionally Linux x64 evidence. A Windows or macOS descriptor
 must bind its own complete ordered effective options while still covering the same
 candidate-required minimum.
 
-Run on the exact diagnostic host with a newly created or empty external directory:
+Run on the exact diagnostic host with a newly created or empty external directory.
+First fetch and verify the three pinned source archives into a cache directory
+outside the repository:
+
+```bash
+tools/codec-qualification/fetch_avif_source_archives.sh /absolute/cache/bg-avif-sources
+```
+
+Then run the offline builder:
 
 ```bash
 python3 tools/codec-qualification/build_avif_linux.py \
-  --libavif-archive /absolute/cache/libavif-1.4.2.tar.gz \
-  --dav1d-archive /absolute/cache/dav1d-1.5.3.tar.xz \
-  --libaom-archive /absolute/cache/libaom-3.14.1.tar.gz \
+  --libavif-archive /absolute/cache/bg-avif-sources/libavif-1.4.2.tar.gz \
+  --dav1d-archive /absolute/cache/bg-avif-sources/dav1d-1.5.3.tar.xz \
+  --libaom-archive /absolute/cache/bg-avif-sources/libaom-3.14.1.tar.gz \
   --output-root /absolute/empty/bg-avif-native-build
 ```
 

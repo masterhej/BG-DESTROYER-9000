@@ -3,8 +3,87 @@
 Read `AGENTS.md`, `plan.md`, and `docs/research.md` completely before changing
 code. The earliest unblocked implementation work is confirming hosted CI evidence
 for `native-shell` (AppImage/.deb/.rpm/Windows/macOS packaged smokes) and the
-`reproducible-{linux,macos,windows}` jobs. External blockers remain AVIF archives,
-model promotion, HEIC legal clearance, and release signing credentials.
+`reproducible-{linux,macos,windows}` jobs, or continuing AVIF qualification
+scaffolding locally. External blockers remain sealed AVIF archives, model
+promotion, HEIC legal clearance, and release signing credentials.
+
+## 2026-08-28 — AVIF v4 toolchain blocker doc + fuzz executor wrapper
+
+- Outcome: `docs/codec-qualification/avif-v4-linux-toolchain-blocker.md` consolidates
+  reproducible host/archive blockers; shell wrapper aligns case-worker fuzz executor
+  with production fuzz `--execute`; fetch-script guard tests added.
+- Files: `docs/codec-qualification/avif-v4-linux-toolchain-blocker.md`,
+  `run_avif_case_worker_fuzz_executor.sh`, `test_fetch_avif_source_archives.py`,
+  `README.md`, `plan.md`.
+- Verification: 231 codec qualification tests pass; `pnpm test` pass.
+- Next task: matching-toolchain v4 rebuild per blocker doc, then native worker + fuzz.
+
+## 2026-08-28 — AVIF case-worker fuzz executor scaffold
+
+- Outcome: qualification-only worker protocol client and fuzz executor adapt malformed
+  corpus payloads to the gated `bg-avif-case-worker` once a native binary exists;
+  empty inputs skip pre-protocol as expected production pre-decode rejection.
+- Files: `avif_case_worker_client.py`, `run_avif_case_worker_fuzz_executor.py`,
+  `test_avif_qualification_extensions.py`, `README.md`, `plan.md`.
+- Verification: 228 codec qualification tests pass.
+- Decisions: worker adapter is not the production entry point; native worker build
+  still requires v4 static archives and all qualification opt-in sentinels.
+- Next task: matching-toolchain v4 rebuild, then
+  `run_avif_production_entry_fuzz_v1.py --execute run_avif_case_worker_fuzz_executor.py`.
+
+## 2026-08-28 — AVIF archive fetch + toolchain blocker evidence
+
+- Outcome: `fetch_avif_source_archives.sh` verifies and caches the three pinned
+  libavif/dav1d/libaom archives; reproducible v4 rebuild blocked by host toolchain
+  drift (bubblewrap/meson/GCC/Python) and libgav1 archive size drift; local Linux
+  packaged smoke still passes.
+- Files: `tools/codec-qualification/fetch_avif_source_archives.sh`,
+  `tools/codec-qualification/README.md`, `plan.md`.
+- Verification: fetch script verified archives at `/tmp/bgd-avif-archives-verify`;
+  `build_avif_linux.py` rejection captured exact observed vs pinned tool versions;
+  `BG_DESTROYER_TEST_MODEL=/tmp/bg-destroyer-u2netp.onnx pnpm release:smoke:linux` passed.
+- Decisions: archive fetch is qualification-only and external-cache; changing pinned
+  tool identities requires a new source-build report, not silent host acceptance.
+- Risks/blockers: need an isolated host with pinned bubblewrap 0.11.2, meson 1.11.2,
+  GCC 16.1.1, Python 3.14.6, and the sealed libgav1 archive bytes; hosted CI still
+  instant-fail.
+- Next task: run `build_avif_linux.py` on a matching toolchain host, then native
+  probes; or resolve hosted CI quota.
+
+## 2026-08-28 — AVIF malformed-input security evidence scaffolding
+
+- Outcome: malformed-input corpus expanded to ten cases; CI now dry-runs security
+  reports and materializes pending CVE review evidence; new
+  `validate_avif_cve_review_v1.py` binds pinned component revisions with mandatory
+  `human_cve_review_approval=false`.
+- Files: `validate_avif_cve_review_v1.py`, `run_avif_production_entry_fuzz_v1.py`,
+  `fuzz_avif_production_entry.py`, `test_avif_qualification_extensions.py`,
+  `.github/workflows/ci.yml`, `tools/codec-qualification/README.md`, `plan.md`.
+- Verification: 225 codec qualification tests pass.
+- Decisions: CVE and security reports remain qualification-only; hosted CI step
+  validates corpus, dry-run security report, and CVE evidence together when runners work.
+- Risks/blockers: sealed v4/libgav1 archives absent; host meson is 1.12.0 while the
+  pinned v4 build contract requires 1.11.2; hosted CI still instant-fail.
+- Next task: supply pinned source archives and matching toolchain, build v4 bundle via
+  `build_avif_linux.py`, then execute native probes; or resolve hosted CI quota first.
+
+## 2026-08-28 — AVIF production-entry security-report scaffold
+
+- Outcome: malformed-input corpus expanded to seven cases; new
+  `run_avif_production_entry_fuzz_v1.py` emits dry-run or executor-backed security
+  reports over the content-addressed corpus without claiming promotion evidence.
+- Files: `tools/codec-qualification/run_avif_production_entry_fuzz_v1.py`,
+  `tools/codec-qualification/fuzz_avif_production_entry.py`,
+  `tools/codec-qualification/test_avif_qualification_extensions.py`,
+  `tools/codec-qualification/README.md`, `plan.md`.
+- Verification: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/codec-qualification -p 'test_*.py'` (223 OK); dry-run CLI smoke on `/tmp/bgd-avif-fuzz-corpus`.
+- Decisions: security reports bind corpus/index hashes, record sanitizer observation,
+  and retain regression input hashes only on unexpected executor outcomes; real
+  `bg-pipeline-decode-before-allocation` sanitizer runs remain outstanding.
+- Risks/blockers: sealed v4/libgav1 archives absent on host; hosted CI still instant-fail;
+  registry security bridge unsatisfied.
+- Next task: execute native `avif-independent-cross-binding` when sealed archives exist,
+  then run sanitizer-backed fuzz against the production decode entry point.
 
 ## 2026-08-28 — Hosted CI infrastructure blocker
 
@@ -442,6 +521,23 @@ this supervisor may be called a v2 result attestation until the full
 descriptor/corpus/output contract is implemented.
 
 ## External Linux v4 evidence
+
+The canonical sealed bundle remains at:
+
+```text
+/tmp/bg-avif-offline-builder-v4-final2-bounded.TA3kUo
+```
+
+On 2026-08-28, `run_avif_linux_build_in_toolchain_container.sh` (Podman
+`--privileged`, pinned Arch archive packages) reproduced two clean Linux x64
+static stacks at `/tmp/bgd-avif-native-build` with report
+`evidence/source-build-report.cc5a28e37879898631dc0caa576669c25754e1bdcccfed17973f804bc23c5524.json`
+and inventory
+`evidence/native-inventory.5c38fe33f6d10112dc67f3712a6c28376a92930acad4f3f0879625c893e1bec3.json`.
+All four sealed static-library identities match; the combined runtime probe is
+`60fcd8261e67e1880e9a88bebbc35821390d7b50614a1885efc933c80bfea89f` (not sealed
+`c4cb26d2…`), so `validate_source_build.py` still fails on the exact
+reproducibility contract until that mismatch is resolved.
 
 The current external bundle is ephemeral `/tmp` evidence and must not be copied
 into the repository:
@@ -956,7 +1052,7 @@ as a promotion result.
 - Outcome: The removal UI now asks for the image type before the exact engine:
   `Photo or product` chooses the catalog-default AI model, and `Logo, text, or
   graphic` chooses the built-in Graphics & Text method. A fresh standalone Linux
-  AppImage is available at `/home/user/Desktop/BG-Destroyer-9000.AppImage`; it
+  AppImage is available at `~/Desktop/BG-Destroyer-9000.AppImage`; it
   embeds the frontend and does not use the localhost development server. The
   requested `111.png` and Ranger-photo outputs are saved beside their inputs as
   `111_graphics_text_no_bg.png` and

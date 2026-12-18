@@ -76,6 +76,44 @@ MALFORMED_CASES: tuple[dict[str, Any], ...] = (
         "expected_stage": "parse",
         "expected_kind": "claimed-size-exceeds-bound",
     },
+    {
+        "case_id": "ftyp-avif-no-meta",
+        "category": "unsupported-layout",
+        "payload": b"\x00\x00\x00\x18ftyp" + b"avif" + b"\x00" * 4 + b"avif" + b"\x00" * 4,
+        "expected_stage": "parse",
+        "expected_kind": "missing-required-meta",
+    },
+    {
+        "case_id": "child-extends-past-end",
+        "category": "truncated-header",
+        "payload": b"\x00\x00\x00\x20ftypavif" + b"\x00" * 4 + b"\x00" * 8 + b"\x00\x00\x00\x10mdat",
+        "expected_stage": "parse",
+        "expected_kind": "truncated-box",
+    },
+    {
+        "case_id": "unsupported-brand",
+        "category": "unsupported-brand",
+        "payload": b"\x00\x00\x00\x18ftyp" + b"jp2 " + b"\x00" * 4 + b"jp2 " + b"\x00" * 4,
+        "expected_stage": "parse",
+        "expected_kind": "unsupported-brand",
+    },
+    {
+        "case_id": "metadata-size-claim",
+        "category": "metadata-bomb",
+        "payload": b"\x00\x00\x00\x18ftyp" + b"avif" + b"\x00" * 4 + b"avif" + b"\x00" * 4 + b"\x00\x00\x00\x10meta",
+        "expected_stage": "parse",
+        "expected_kind": "metadata-size-exceeds-bound",
+    },
+    {
+        "case_id": "invalid-extent-offset",
+        "category": "invalid-offset",
+        "payload": (
+            b"\x00\x00\x00\x18ftypavif" + b"\x00" * 4 + b"avif" + b"\x00" * 4
+            + b"\x00\x00\x00\x14meta" + b"\xff" * 8
+        ),
+        "expected_stage": "parse",
+        "expected_kind": "invalid-item-offset",
+    },
 )
 
 

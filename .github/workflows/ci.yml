@@ -30,6 +30,15 @@ jobs:
           corpus="$RUNNER_TEMP/avif-production-entry-fuzz-corpus"
           python3 tools/codec-qualification/fuzz_avif_production_entry.py --write-corpus "$corpus"
           python3 tools/codec-qualification/fuzz_avif_production_entry.py --validate-corpus "$corpus"
+          report="$RUNNER_TEMP/avif-production-entry-security-report.json"
+          python3 tools/codec-qualification/run_avif_production_entry_fuzz_v1.py \
+            --corpus "$corpus" --dry-run --write "$report"
+          python3 tools/codec-qualification/run_avif_production_entry_fuzz_v1.py \
+            --corpus "$corpus" --validate "$report"
+          python3 tools/codec-qualification/validate_avif_cve_review_v1.py \
+            --write "$RUNNER_TEMP/avif-cve-review-evidence.json"
+          python3 tools/codec-qualification/validate_avif_cve_review_v1.py \
+            --validate "$RUNNER_TEMP/avif-cve-review-evidence.json"
       - name: Validate codec candidate registry
         env:
           PYTHONDONTWRITEBYTECODE: "1"
