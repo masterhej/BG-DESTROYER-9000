@@ -204,6 +204,7 @@ export interface DesktopPreferences {
   version: 2;
   historyEnabled: boolean;
   batchPerformanceMode: BatchPerformanceMode;
+  removalEnabled?: boolean;
   engineId: string;
   strength: number;
   graphicsBackgroundPolicy: GraphicsBackgroundPolicy;
@@ -221,6 +222,9 @@ export interface DesktopPreferences {
   pngCompression: PngCompression;
   jpegQuality: number;
   jpegBackground: string;
+  savedBackgroundMode?: "none" | "solid" | "blurredSource";
+  savedBackgroundColor?: string;
+  blurRadius?: number;
 }
 
 /** Explicitly saved, path-free user workflow bundle. */
@@ -232,6 +236,7 @@ export interface UserPreset {
 }
 
 export interface UserPresetSettings {
+  removalEnabled?: boolean;
   engineId: string;
   strength: number;
   graphicsBackgroundPolicy: GraphicsBackgroundPolicy;

@@ -18,6 +18,7 @@ const result = spawnSync(
   ],
   {
     env: environment,
+    shell: process.platform === "win32",
     stdio: "inherit",
   },
 );

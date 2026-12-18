@@ -17,6 +17,7 @@ export interface ResultInspectorItem {
   outputPath?: string;
   engineLabel: string;
   strength?: number;
+  outputMeta?: string;
   outputDescription?: string;
 }
 

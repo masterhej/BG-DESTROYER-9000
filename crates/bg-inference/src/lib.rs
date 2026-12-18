@@ -30,6 +30,8 @@ use tempfile::{NamedTempFile, TempPath};
 use thiserror::Error;
 
 const EMBEDDED_MANIFEST: &str = include_str!("../../../models/manifest.json");
+const EMBEDDED_ORT_INTRA_THREADS_POLICY: &str =
+    include_str!("../../../models/benchmarks/ort-intra-threads-policy-v1.json");
 const MAX_ENCODED_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_IMAGE_SIDE: u32 = 65_535;
 const MAX_IMAGE_PIXELS: u64 = 150_000_000;
@@ -144,10 +146,25 @@ fn load_ort_intra_threads_policy() -> Option<usize> {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct OrtThreadPolicyFile {
         schema_version: u8,
+        #[serde(default)]
+        policy_id: Option<String>,
+        #[serde(default)]
+        defined_host: Option<serde_json::Value>,
+        #[serde(default)]
+        candidates: Option<serde_json::Value>,
         recommended_intra_threads: usize,
     }
 
-    let path = std::env::var("BG_DESTROYER_ORT_THREADS_POLICY")
+    let parse_policy = |raw: &str| -> Option<usize> {
+        let file: OrtThreadPolicyFile = serde_json::from_str(raw).ok()?;
+        let _ = (&file.policy_id, &file.defined_host, &file.candidates);
+        if file.schema_version != 1 {
+            return None;
+        }
+        Some(file.recommended_intra_threads.clamp(1, 8))
+    };
+
+    let external_path = std::env::var("BG_DESTROYER_ORT_THREADS_POLICY")
         .map(PathBuf::from)
         .ok()
         .or_else(|| {
@@ -161,13 +178,13 @@ fn load_ort_intra_threads_policy() -> Option<usize> {
                 .canonicalize()
                 .ok()
         });
-    let path = path?;
-    let raw = fs::read_to_string(path).ok()?;
-    let file: OrtThreadPolicyFile = serde_json::from_str(&raw).ok()?;
-    if file.schema_version != 1 {
-        return None;
+    if let Some(path) = external_path
+        && let Ok(raw) = fs::read_to_string(path)
+        && let Some(threads) = parse_policy(&raw)
+    {
+        return Some(threads);
     }
-    Some(file.recommended_intra_threads.clamp(1, 8))
+    parse_policy(EMBEDDED_ORT_INTRA_THREADS_POLICY)
 }
 
 #[derive(Debug, Error)]
@@ -4770,5 +4787,11 @@ mod tests {
 
         assert_eq!(store.status(&model).state, ModelState::Corrupt);
         assert!(verify_file(&path, &model).is_err());
+    }
+
+    #[test]
+    fn embedded_ort_intra_threads_policy_loads_recommended_threads() {
+        assert_eq!(load_ort_intra_threads_policy(), Some(8));
+        assert!((1..=8).contains(&production_cpu_intra_threads()));
     }
 }

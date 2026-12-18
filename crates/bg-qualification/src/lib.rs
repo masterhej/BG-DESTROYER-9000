@@ -1896,6 +1896,9 @@ fn ensure_no_symlink_components(
     let mut current = PathBuf::new();
     for (index, component) in absolute.components().enumerate() {
         current.push(component.as_os_str());
+        if matches!(component, Component::Prefix(_) | Component::RootDir) {
+            continue;
+        }
         match current.symlink_metadata() {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err(QualificationError::Contract(format!(
@@ -2190,10 +2193,11 @@ mod tests {
     #[test]
     fn descriptor_cases_must_match_the_bound_corpus_inputs() {
         let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
         let metric_bytes = b"metric contract";
         let registry_bytes = b"exact alpha registry";
-        fs::write(directory.path().join("metric.json"), metric_bytes).unwrap();
-        fs::write(directory.path().join("registry.json"), registry_bytes).unwrap();
+        fs::write(root.join("metric.json"), metric_bytes).unwrap();
+        fs::write(root.join("registry.json"), registry_bytes).unwrap();
         let manifest = serde_json::json!({
             "schema_version": 1,
             "corpus_id": "fixture-corpus",
@@ -2230,7 +2234,7 @@ mod tests {
         binding.output_width = 3;
         binding.output_height = 2;
         let valid = descriptor(vec![binding]);
-        let manifest_path = directory.path().join("corpus-manifest.json");
+        let manifest_path = root.join("corpus-manifest.json");
 
         assert_eq!(
             validate_corpus_descriptor_bindings(&valid, &bytes, &manifest_path).unwrap(),
@@ -2394,13 +2398,14 @@ mod tests {
     #[test]
     fn exporter_rejects_an_input_changed_during_inference() {
         let directory = tempfile::tempdir().unwrap();
-        let cache = directory.path().join("cache");
+        let root = directory.path().canonicalize().unwrap();
+        let cache = root.join("cache");
         fs::create_dir(&cache).unwrap();
         fs::write(cache.join("a.input"), b"alpha").unwrap();
         let mut binding = case("case-a", "a.input");
         binding.input_size_bytes = 5;
         binding.input_sha256 = sha256(b"alpha");
-        let output = directory.path().join("output");
+        let output = root.join("output");
         prepare_output_directory(&output).unwrap();
         fs::create_dir(output.join("planes")).unwrap();
 
@@ -2413,7 +2418,8 @@ mod tests {
     #[test]
     fn exporter_continues_after_a_case_error_and_writes_strict_index() {
         let directory = tempfile::tempdir().unwrap();
-        let cache = directory.path().join("cache");
+        let root = directory.path().canonicalize().unwrap();
+        let cache = root.join("cache");
         fs::create_dir(&cache).unwrap();
         fs::write(cache.join("a.input"), b"alpha").unwrap();
         fs::write(cache.join("b.input"), b"bravo").unwrap();
@@ -2426,7 +2432,7 @@ mod tests {
         let descriptor = descriptor(vec![a, b]);
         validate_descriptor(&descriptor).unwrap();
 
-        let output = directory.path().join("output");
+        let output = root.join("output");
         prepare_output_directory(&output).unwrap();
         let runner = runner_identity();
         let summary = export_with_predictor(

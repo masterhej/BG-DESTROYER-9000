@@ -156,7 +156,12 @@ function normalizeComposite(
       assertExactKeys(composite.options, ["color"], "Solid background");
       return {
         kind: "solid",
-        options: { color: normalizeRgbColor(composite.options.color) },
+        options: {
+          color: normalizeRgbColor(
+            composite.options.color,
+            "Saved background color",
+          ),
+        },
       };
     case "blurredSource":
       assertExactKeys(composite.options, ["radius"], "Blurred background");
@@ -198,16 +203,17 @@ function normalizeComposite(
   }
 }
 
-function normalizeRgbColor(color: RgbColor): RgbColor {
+function normalizeRgbColor(
+  color: RgbColor,
+  label = "JPEG background color",
+): RgbColor {
   if (!color || typeof color !== "object") {
-    throw new Error("The JPEG background color is invalid.");
+    throw new Error(`The ${label} is invalid.`);
   }
-  assertExactKeys(color, ["red", "green", "blue"], "JPEG background color");
+  assertExactKeys(color, ["red", "green", "blue"], label);
   for (const channel of [color.red, color.green, color.blue]) {
     if (!Number.isInteger(channel) || channel < 0 || channel > 255) {
-      throw new Error(
-        "JPEG background color channels must be integers from 0 through 255.",
-      );
+      throw new Error(`${label} channels must be integers from 0 through 255.`);
     }
   }
   return { red: color.red, green: color.green, blue: color.blue };

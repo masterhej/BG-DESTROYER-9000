@@ -25,10 +25,12 @@ import {
   History as HistoryIcon,
   FolderOpen,
   ImagePlus,
+  Layers,
   LoaderCircle,
   Play,
   RotateCcw,
   ScanSearch,
+  Settings2,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
@@ -98,8 +100,23 @@ interface InspectorLoadState {
   error: string | null;
 }
 
-type WorkspacePanel = "output" | "history";
+type WorkspacePanel = "output" | "history" | "system";
 type SavedBackgroundMode = "none" | "solid" | "blurredSource" | "image";
+
+const NUMERIC_PREF_PATTERN = /^\d{1,10}$/;
+const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
+
+function canPersistPreferences(preferences: DesktopPreferences): boolean {
+  return (
+    Boolean(preferences.engineId) &&
+    NUMERIC_PREF_PATTERN.test(preferences.sequenceStart) &&
+    NUMERIC_PREF_PATTERN.test(preferences.sequencePadding) &&
+    NUMERIC_PREF_PATTERN.test(preferences.resizeWidth) &&
+    NUMERIC_PREF_PATTERN.test(preferences.resizeHeight) &&
+    HEX_COLOR_PATTERN.test(preferences.jpegBackground) &&
+    HEX_COLOR_PATTERN.test(preferences.savedBackgroundColor ?? "#ffffff")
+  );
+}
 
 const EXACT_DIMENSION_TEMPLATES = [
   { label: "SQUARE 1080", width: "1080", height: "1080" },
@@ -176,6 +193,7 @@ function App() {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [engineCatalog, setEngineCatalog] =
     useState<RemovalEngineCatalog | null>(null);
+  const [removalEnabled, setRemovalEnabled] = useState(true);
   const [engineId, setEngineId] = useState("");
   const [strength, setStrength] = useState(50);
   const [graphicsBackgroundPolicy, setGraphicsBackgroundPolicy] =
@@ -229,11 +247,14 @@ function App() {
   const [contextActionStatus, setContextActionStatus] =
     useState<ContextActionStatus | null>(null);
   const watchSourcedPaths = useRef(new Set<string>());
+  const pendingWatchPaths = useRef<string[]>([]);
   const watchAutoProcessRef = useRef(false);
   const watchPausedRef = useRef(true);
   const startBatchRef = useRef<
     (targets?: QueueItem[], pipelineOverride?: ImagePipeline) => Promise<void>
   >(() => Promise.resolve());
+  const pickImagesRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const pickFolderRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const [namePreviews, setNamePreviews] = useState<OutputNamePreview[]>([]);
   const [sizeEstimate, setSizeEstimate] = useState<OutputSizeEstimate | null>(
     null,
@@ -265,18 +286,25 @@ function App() {
   const queueItemsById = useRef(new Map<string, QueueItem>());
   const [selectedQueueId, setSelectedQueueId] = useState<string | null>(null);
   const batchActive = isBatchSchedulerActive(batchPhase);
+  const batchActiveRef = useRef(batchActive);
+  batchActiveRef.current = batchActive;
   const busy = batchActive || installing || estimating;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  const inspectorOpenRef = useRef(false);
+  inspectorOpenRef.current = Boolean(inspector);
   const outputPanelOpen = activeWorkspacePanel === "output";
   const historyPanelOpen = activeWorkspacePanel === "history";
-  const workspacePanelOpen = outputPanelOpen || historyPanelOpen;
+  const systemPanelOpen = activeWorkspacePanel === "system";
+  const workspacePanelOpen =
+    outputPanelOpen || historyPanelOpen || systemPanelOpen;
 
   const preferences = useMemo<DesktopPreferences>(
     () => ({
       version: 2,
       historyEnabled,
       batchPerformanceMode,
+      removalEnabled,
       engineId,
       strength,
       graphicsBackgroundPolicy,
@@ -294,9 +322,14 @@ function App() {
       pngCompression,
       jpegQuality,
       jpegBackground,
+      savedBackgroundMode:
+        savedBackgroundMode === "image" ? "none" : savedBackgroundMode,
+      savedBackgroundColor,
+      blurRadius,
     }),
     [
       batchPerformanceMode,
+      blurRadius,
       collisionPolicy,
       engineId,
       graphicsBackgroundPolicy,
@@ -307,10 +340,13 @@ function App() {
       outputFormat,
       pngCompression,
       prefix,
+      removalEnabled,
       resizeAspect,
       resizeEnabled,
       resizeHeight,
       resizeWidth,
+      savedBackgroundColor,
+      savedBackgroundMode,
       sequencePadding,
       sequenceStart,
       strength,
@@ -340,7 +376,10 @@ function App() {
     void invoke<DesktopPreferences | null>("load_preferences")
       .then((saved) => {
         if (!saved) return;
-        setEngineId(saved.engineId);
+        if (saved.engineId) setEngineId(saved.engineId);
+        if (typeof saved.removalEnabled === "boolean") {
+          setRemovalEnabled(saved.removalEnabled);
+        }
         setHistoryEnabled(saved.historyEnabled);
         setBatchPerformanceMode(saved.batchPerformanceMode ?? "standard");
         setStrength(saved.strength);
@@ -359,6 +398,15 @@ function App() {
         setPngCompression(saved.pngCompression);
         setJpegQuality(saved.jpegQuality);
         setJpegBackground(saved.jpegBackground);
+        if (saved.savedBackgroundMode) {
+          setSavedBackgroundMode(saved.savedBackgroundMode);
+        }
+        if (saved.savedBackgroundColor) {
+          setSavedBackgroundColor(saved.savedBackgroundColor);
+        }
+        if (typeof saved.blurRadius === "number") {
+          setBlurRadius(saved.blurRadius);
+        }
       })
       .catch((error) => setNotice(messageFrom(error)))
       .finally(() => setPreferencesLoaded(true));
@@ -389,7 +437,7 @@ function App() {
   }, [refreshHistory]);
 
   useEffect(() => {
-    if (!preferencesLoaded) return;
+    if (!preferencesLoaded || !canPersistPreferences(preferences)) return;
     const timer = globalThis.setTimeout(() => {
       void invoke("save_preferences", { preferences }).catch((error) =>
         setNotice(messageFrom(error)),
@@ -404,6 +452,7 @@ function App() {
 
   const currentPresetSettings = useCallback(
     (): UserPresetSettings => ({
+      removalEnabled,
       engineId,
       strength,
       graphicsBackgroundPolicy,
@@ -437,6 +486,7 @@ function App() {
       outputFormat,
       pngCompression,
       prefix,
+      removalEnabled,
       resizeAspect,
       resizeEnabled,
       resizeHeight,
@@ -453,6 +503,7 @@ function App() {
   const applyPreset = useCallback(
     (preset: UserPreset) => {
       const settings = preset.settings;
+      setRemovalEnabled(settings.removalEnabled ?? true);
       setEngineId(settings.engineId);
       setStrength(settings.strength);
       setGraphicsBackgroundPolicy(settings.graphicsBackgroundPolicy);
@@ -565,16 +616,17 @@ function App() {
     return () => globalThis.clearInterval(interval);
   }, [batchActive]);
 
-  const enqueueThumbnails = useCallback((newItems: QueueItem[]) => {
-    thumbnailQueue.current.push(...newItems);
-    if (thumbnailWorkerActive.current) return;
+  const drainThumbnails = useCallback(() => {
+    if (thumbnailWorkerActive.current || batchActiveRef.current) return;
+    if (thumbnailQueue.current.length === 0) return;
     thumbnailWorkerActive.current = true;
 
     void (async () => {
       try {
-        while (thumbnailQueue.current.length > 0) {
+        while (thumbnailQueue.current.length > 0 && !batchActiveRef.current) {
           const item = thumbnailQueue.current.shift();
           if (!item) continue;
+          if (!queueItemsById.current.has(item.id)) continue;
           try {
             const preview = await invoke<string>("image_thumbnail", {
               path: item.path,
@@ -596,6 +648,21 @@ function App() {
     })();
   }, []);
 
+  const enqueueThumbnails = useCallback(
+    (newItems: QueueItem[]) => {
+      if (!newItems.length) return;
+      thumbnailQueue.current.push(...newItems);
+      drainThumbnails();
+    },
+    [drainThumbnails],
+  );
+
+  useEffect(() => {
+    if (!batchActive && thumbnailQueue.current.length > 0) {
+      drainThumbnails();
+    }
+  }, [batchActive, drainThumbnails]);
+
   const addPaths = useCallback(
     async (
       paths: string[],
@@ -608,35 +675,47 @@ function App() {
           paths,
           recursive: true,
         });
-        const newItems: QueueItem[] = candidates.map((candidate) => ({
-          ...candidate,
-          id: crypto.randomUUID(),
-          state: "queued" as const,
-          progress: 0,
-        }));
+        const existingPaths = new Set(
+          Array.from(queueItemsById.current.values(), (item) => item.path),
+        );
+        const added: QueueItem[] = [];
+        for (const candidate of candidates) {
+          if (existingPaths.has(candidate.path)) continue;
+          existingPaths.add(candidate.path);
+          added.push({
+            ...candidate,
+            id: crypto.randomUUID(),
+            state: "queued" as const,
+            progress: 0,
+          });
+        }
         if (options?.watchSourced) {
-          for (const candidate of candidates) {
+          for (const candidate of added) {
             watchSourcedPaths.current.add(candidate.path);
           }
         }
-        setItems((current) => {
-          const existing = new Set(current.map((item) => item.path));
-          return [
-            ...current,
-            ...newItems.filter((candidate) => !existing.has(candidate.path)),
-          ];
-        });
-
-        const added = newItems.filter((candidate) => {
-          return candidates.some((entry) => entry.path === candidate.path);
-        });
-        enqueueThumbnails(added.slice(0, 40));
+        if (added.length > 0) {
+          setItems((current) => {
+            const currentPaths = new Set(current.map((item) => item.path));
+            const uniqueAdded = added.filter(
+              (candidate) => !currentPaths.has(candidate.path),
+            );
+            return uniqueAdded.length ? [...current, ...uniqueAdded] : current;
+          });
+          enqueueThumbnails(added);
+        }
 
         if (!candidates.length) {
           setNotice("No supported images were found in that selection.");
+        } else if (!added.length) {
+          setNotice(
+            candidates.length === 1
+              ? "That image is already in the queue."
+              : "Those images are already in the queue.",
+          );
         } else {
           announce(
-            `${candidates.length} image${candidates.length === 1 ? "" : "s"} added to the queue.`,
+            `${added.length} image${added.length === 1 ? "" : "s"} added to the queue.`,
           );
         }
         if (options?.autoStart && added.length && !busyRef.current) {
@@ -665,7 +744,13 @@ function App() {
         setDownload(event.payload),
       ),
       listen<WatchCandidateReady>("watch-candidate-ready", (event) => {
-        if (busyRef.current || watchPausedRef.current) return;
+        if (watchPausedRef.current) return;
+        if (busyRef.current) {
+          if (!pendingWatchPaths.current.includes(event.payload.path)) {
+            pendingWatchPaths.current.push(event.payload.path);
+          }
+          return;
+        }
         void addPaths([event.payload.path], {
           autoStart: watchAutoProcessRef.current,
           watchSourced: true,
@@ -720,6 +805,17 @@ function App() {
     }
   }, [watchDocument]);
 
+  useEffect(() => {
+    if (busy || watchPausedRef.current || !pendingWatchPaths.current.length) {
+      return;
+    }
+    const buffered = pendingWatchPaths.current.splice(0);
+    void addPaths(buffered, {
+      autoStart: watchAutoProcessRef.current,
+      watchSourced: true,
+    });
+  }, [addPaths, busy, watchDocument]);
+
   const queued = items.filter(
     (item) => item.state !== "completed" && item.state !== "skipped",
   );
@@ -753,22 +849,24 @@ function App() {
     .map((item) => `${item.id}\u0000${item.path}`)
     .join("\u0001");
   const createPipeline = useCallback(() => {
-    if (!selectedEngine) {
+    if (removalEnabled && !selectedEngine) {
       throw new Error("Choose a removal engine before starting the batch.");
     }
     return buildImagePipeline({
-      backgroundRemoval: {
-        engineId: selectedEngine.id,
-        strength,
-        graphicsBackgroundPolicy:
-          selectedEngine.kind === "graphicsMethod"
-            ? graphicsBackgroundPolicy
-            : "allMatching",
-        graphicsMatteMode:
-          selectedEngine.kind === "graphicsMethod"
-            ? "backgroundUnmixV3"
-            : "legacyDistance",
-      },
+      backgroundRemoval: removalEnabled
+        ? {
+            engineId: selectedEngine!.id,
+            strength,
+            graphicsBackgroundPolicy:
+              selectedEngine!.kind === "graphicsMethod"
+                ? graphicsBackgroundPolicy
+                : "allMatching",
+            graphicsMatteMode:
+              selectedEngine!.kind === "graphicsMethod"
+                ? "backgroundUnmixV3"
+                : "legacyDistance",
+          }
+        : null,
       resize: resizeEnabled
         ? {
             width: Number(resizeWidth),
@@ -783,7 +881,12 @@ function App() {
             : savedBackgroundMode === "solid"
               ? {
                   kind: "solid",
-                  options: { color: hexToRgb(savedBackgroundColor) },
+                  options: {
+                    color: hexToRgb(
+                      savedBackgroundColor,
+                      "saved background color",
+                    ),
+                  },
                 }
               : savedBackgroundMode === "blurredSource"
                 ? { kind: "blurredSource", options: { radius: blurRadius } }
@@ -832,11 +935,12 @@ function App() {
     outputFormat,
     prefix,
     pngCompression,
+    removalEnabled,
     resizeAspect,
     resizeEnabled,
     resizeHeight,
     resizeWidth,
-    selectedEngine?.id,
+    selectedEngine,
     backgroundImageFit,
     backgroundImagePath,
     blurRadius,
@@ -850,9 +954,12 @@ function App() {
 
   useEffect(() => {
     sizeEstimateRequest.current += 1;
-    setBatchResult(null);
     setSizeEstimate(null);
   }, [createPipeline, queueMembershipSignature, runnableQueueSignature]);
+
+  useEffect(() => {
+    setBatchResult(null);
+  }, [createPipeline, queueMembershipSignature]);
 
   useEffect(() => {
     const previewId = namePreviewRequest.current + 1;
@@ -977,6 +1084,9 @@ function App() {
       setNotice(messageFrom(error));
     }
   }
+
+  pickImagesRef.current = pickImages;
+  pickFolderRef.current = pickFolder;
 
   async function pickOutput() {
     try {
@@ -1233,10 +1343,10 @@ function App() {
     }
     batchLaunchActive.current = true;
     setNotice(null);
+    setBatchResult(null);
     setBatchPhase((current) =>
       reduceBatchScheduler(current, { type: "start" }),
     );
-    thumbnailQueue.current = [];
     const targetIds = new Set(targets.map((item) => item.id));
     setItems((current) =>
       current.map((item) =>
@@ -1296,6 +1406,17 @@ function App() {
       );
     } catch (error) {
       setNotice(messageFrom(error));
+      setItems((current) =>
+        current.map((item) =>
+          targetIds.has(item.id)
+            ? {
+                ...item,
+                pendingEngineLabel: undefined,
+                pendingStrength: undefined,
+              }
+            : item,
+        ),
+      );
       setBatchPhase((current) =>
         reduceBatchScheduler(current, {
           type: "batch_finished",
@@ -1344,7 +1465,11 @@ function App() {
 
   async function addWatchFolderRoot() {
     try {
-      const selected = await open({ directory: true, multiple: false });
+      const selected = await open({
+        title: "Add watch folder",
+        directory: true,
+        multiple: false,
+      });
       if (!selected) return;
       const path = Array.isArray(selected) ? selected[0] : selected;
       const document = await invoke<WatchFoldersDocument>(
@@ -1358,6 +1483,31 @@ function App() {
       announce("Watch folder added.");
     } catch (error) {
       setNotice(messageFrom(error));
+    }
+  }
+
+  async function clearWatchQuarantine() {
+    try {
+      const document = await invoke<WatchFoldersDocument>(
+        "clear_watch_quarantine",
+      );
+      setWatchDocument(document);
+      announce("Watch folder quarantine cleared.");
+    } catch (error) {
+      setNotice(messageFrom(error));
+    }
+  }
+
+  function updateBatchPerformanceMode(mode: BatchPerformanceMode) {
+    setBatchPerformanceMode(mode);
+    const nextPreferences: DesktopPreferences = {
+      ...preferences,
+      batchPerformanceMode: mode,
+    };
+    if (preferencesLoaded && canPersistPreferences(nextPreferences)) {
+      void invoke("save_preferences", { preferences: nextPreferences }).catch(
+        (error) => setNotice(messageFrom(error)),
+      );
     }
   }
 
@@ -1447,6 +1597,7 @@ function App() {
     setSizeEstimate(null);
     try {
       if (
+        removalEnabled &&
         selectedEngine?.requiresDownload &&
         selectedEngine.state !== "ready"
       ) {
@@ -1525,6 +1676,51 @@ function App() {
     if (count) announce("Queue cleared.");
   }
 
+  function clearCompletedItems() {
+    const completedIds = new Set(
+      items.filter((item) => item.state === "completed").map((item) => item.id),
+    );
+    if (!completedIds.size) return;
+    thumbnailQueue.current = thumbnailQueue.current.filter(
+      (item) => !completedIds.has(item.id),
+    );
+    setItems((current) => current.filter((item) => !completedIds.has(item.id)));
+    announce(
+      `Cleared ${completedIds.size} completed image${completedIds.size === 1 ? "" : "s"}.`,
+    );
+  }
+
+  function retryNonCompletedItems() {
+    const retryable = items.filter(
+      (item) =>
+        item.state === "failed" ||
+        item.state === "cancelled" ||
+        item.state === "skipped",
+    );
+    if (!retryable.length) return;
+    const retryIds = new Set(retryable.map((item) => item.id));
+    setItems((current) =>
+      current.map((item) =>
+        retryIds.has(item.id)
+          ? {
+              ...item,
+              state: "queued",
+              progress: 0,
+              stage: undefined,
+              elapsedMs: undefined,
+              stageObservedAtMs: undefined,
+              error: undefined,
+              pendingEngineLabel: undefined,
+              pendingStrength: undefined,
+            }
+          : item,
+      ),
+    );
+    announce(
+      `${retryable.length} image${retryable.length === 1 ? "" : "s"} queued for retry.`,
+    );
+  }
+
   function resetItem(id: string) {
     const item = items.find((candidate) => candidate.id === id);
     setItems((current) =>
@@ -1555,7 +1751,19 @@ function App() {
   }
 
   function runVariant(item: QueueItem) {
-    if (busy || item.state !== "completed") return;
+    if (
+      busy ||
+      (item.state !== "completed" &&
+        !canInspectResult(item.state, item.outputPath))
+    ) {
+      return;
+    }
+    try {
+      createPipeline();
+    } catch (error) {
+      setNotice(messageFrom(error));
+      return;
+    }
     const previousVariants = items.filter(
       (candidate) => candidate.path === item.path,
     );
@@ -1687,6 +1895,12 @@ function App() {
       return;
     }
     closeInspector();
+    try {
+      createPipeline();
+    } catch (error) {
+      setNotice(messageFrom(error));
+      return;
+    }
     runVariant(item);
     setNotice(
       `${item.name} is running as a distinct new variant with the current settings.`,
@@ -1711,8 +1925,10 @@ function App() {
   useEffect(() => {
     if (typeof globalThis.addEventListener !== "function") return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (inspectorOpenRef.current) return;
       const target = event.target;
       if (
+        typeof HTMLElement !== "undefined" &&
         target instanceof HTMLElement &&
         (target.isContentEditable ||
           ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
@@ -1734,12 +1950,12 @@ function App() {
       if (!(event.metaKey || event.ctrlKey)) return;
       if (event.key.toLowerCase() === "o") {
         event.preventDefault();
-        if (event.shiftKey) void pickFolder();
-        else void pickImages();
+        if (event.shiftKey) void pickFolderRef.current();
+        else void pickImagesRef.current();
       }
-      if (event.key === "Enter" && !busy) {
+      if (event.key === "Enter" && !busyRef.current) {
         event.preventDefault();
-        void startBatch();
+        void startBatchRef.current();
       }
     };
 
@@ -1757,11 +1973,50 @@ function App() {
         (engine) => engine.id === inspectedRemoval.engineId,
       )?.displayName ?? inspectedRemoval.engineId)
     : "Conversion only";
+  const inspectedOutputMeta =
+    inspectedItem?.outputFormat &&
+    inspectedItem.outputWidth &&
+    inspectedItem.outputHeight &&
+    inspectedItem.outputSizeBytes !== undefined
+      ? `${resultFormatLabel(inspectedItem.outputFormat)} · ${inspectedItem.outputWidth}×${inspectedItem.outputHeight} · ${formatBytes(inspectedItem.outputSizeBytes)}`
+      : undefined;
+  const activeWatchRoots =
+    watchStatus?.activeRoots ??
+    watchDocument?.roots.filter((root) => root.enabled).length ??
+    0;
+  const watchActive = Boolean(
+    watchDocument && !watchDocument.paused && activeWatchRoots > 0,
+  );
+  const queueSubtitleParts = items.length
+    ? [
+        `${items.length} TARGET${items.length === 1 ? "" : "S"}`,
+        completedCount > 0 ? `${completedCount} SAVED` : null,
+        failedCount > 0 ? `${failedCount} FAILED` : null,
+        skippedCount > 0 ? `${skippedCount} SKIPPED` : null,
+      ].filter(Boolean)
+    : ["READY FOR TARGETS"];
+  const batchSummaryLabel = batchActive
+    ? batchPhase === "pausing"
+      ? "Pausing"
+      : batchPhase === "stopping"
+        ? "Stopping"
+        : "Running"
+    : batchPhase === "paused"
+      ? "Paused"
+      : completedCount === items.length && items.length > 0
+        ? "Complete"
+        : failedCount > 0
+          ? "Needs review"
+          : cancelledCount > 0 || skippedCount > 0
+            ? "Finished"
+            : "Ready";
+  const canLaunchBatch =
+    queued.length > 0 && !busy && (!removalEnabled || Boolean(selectedEngine));
 
   return (
     <>
       <div
-        className={`app-shell ${workspacePanelOpen ? "workspace-panel-open" : ""} ${outputPanelOpen ? "output-open" : ""} ${historyPanelOpen ? "history-open" : ""}`}
+        className={`app-shell ${workspacePanelOpen ? "workspace-panel-open" : ""} ${outputPanelOpen ? "output-open" : ""} ${historyPanelOpen ? "history-open" : ""} ${systemPanelOpen ? "system-open" : ""}`}
         inert={Boolean(inspector)}
         aria-hidden={inspector ? true : undefined}
       >
@@ -1817,6 +2072,26 @@ function App() {
             <strong>{outputFormatLabel(outputFormat)}</strong>
             <ChevronRight size={15} />
           </button>
+          <button
+            className={`system-command${watchActive ? " is-watching" : ""}`}
+            aria-expanded={systemPanelOpen}
+            aria-controls="system-controls"
+            onClick={() => toggleWorkspacePanel("system")}
+            data-tooltip="Watch folders, batch throughput, OS integration, and updates"
+          >
+            <Settings2 size={14} aria-hidden="true" />
+            <span>SYSTEM</span>
+            <strong>
+              {watchActive
+                ? `WATCH ${activeWatchRoots}`
+                : batchPerformanceMode === "performance"
+                  ? "PERF"
+                  : appVersion
+                    ? `v${appVersion.version}`
+                    : "TOOLS"}
+            </strong>
+            <ChevronRight size={15} />
+          </button>
           <span
             className="local-indicator"
             aria-label="All processing runs locally"
@@ -1850,20 +2125,38 @@ function App() {
               <div className="section-heading">
                 <div>
                   <h2>INPUT QUEUE</h2>
-                  <p>
-                    {items.length
-                      ? `${items.length} TARGET${items.length === 1 ? "" : "S"}`
-                      : "READY FOR TARGETS"}
-                  </p>
+                  <p>{queueSubtitleParts.join(" · ")}</p>
                 </div>
                 {items.length > 0 && !busy && (
-                  <button
-                    className="text-button danger"
-                    onClick={clearItems}
-                    data-tooltip="Clear every queued image"
-                  >
-                    <Trash2 size={15} /> CLEAR
-                  </button>
+                  <div className="queue-header-actions">
+                    {(failedCount > 0 ||
+                      cancelledCount > 0 ||
+                      skippedCount > 0) && (
+                      <button
+                        className="text-button"
+                        onClick={retryNonCompletedItems}
+                        data-tooltip="Queue failed, skipped, and cancelled items for retry"
+                      >
+                        <RotateCcw size={13} /> RETRY
+                      </button>
+                    )}
+                    {completedCount > 0 && completedCount < items.length && (
+                      <button
+                        className="text-button"
+                        onClick={clearCompletedItems}
+                        data-tooltip="Remove completed items from the queue"
+                      >
+                        <Check size={13} /> CLEAR DONE
+                      </button>
+                    )}
+                    <button
+                      className="text-button danger"
+                      onClick={clearItems}
+                      data-tooltip="Clear every queued image"
+                    >
+                      <Trash2 size={15} /> CLEAR
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1908,6 +2201,12 @@ function App() {
                           if (element)
                             queueItemRefs.current.set(item.id, element);
                           else queueItemRefs.current.delete(item.id);
+                        }}
+                        onClick={() => setSelectedQueueId(item.id)}
+                        onDoubleClick={() => {
+                          if (canInspectResult(item.state, item.outputPath)) {
+                            void openInspector(item);
+                          }
                         }}
                         onFocus={() => setSelectedQueueId(item.id)}
                         onKeyDown={(event) =>
@@ -2073,262 +2372,325 @@ function App() {
                   <div className="engine-type-choices">
                     <button
                       type="button"
-                      aria-pressed={selectedEngine?.kind === "aiModel"}
+                      aria-pressed={
+                        removalEnabled && selectedEngine?.kind === "aiModel"
+                      }
                       disabled={busy || !photoEngine}
                       onClick={() => {
+                        setRemovalEnabled(true);
                         if (photoEngine) setEngineId(photoEngine.id);
                         setDownload(null);
                         setEnginePickerOpen(false);
                       }}
                     >
                       <strong>PHOTO / PRODUCT</strong>
-                      <small>
-                        People, vehicles, animals, and real-world objects
-                      </small>
+                      <small>People, products, and real photos</small>
                     </button>
                     <button
                       type="button"
-                      aria-pressed={selectedEngine?.kind === "graphicsMethod"}
+                      aria-pressed={
+                        removalEnabled &&
+                        selectedEngine?.kind === "graphicsMethod"
+                      }
                       disabled={busy || !graphicsEngine}
                       onClick={() => {
+                        setRemovalEnabled(true);
                         if (graphicsEngine) setEngineId(graphicsEngine.id);
                         setDownload(null);
                         setEnginePickerOpen(false);
                       }}
                     >
                       <strong>LOGO / TEXT</strong>
-                      <small>
-                        Lettering and marks on flat or gradient backgrounds
-                      </small>
+                      <small>Marks on smooth backgrounds</small>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!removalEnabled}
+                      disabled={busy}
+                      onClick={() => {
+                        setRemovalEnabled(false);
+                        setDownload(null);
+                        setEnginePickerOpen(false);
+                      }}
+                    >
+                      <strong>FORMAT / RESIZE</strong>
+                      <small>Convert, resize, or backdrop only</small>
                     </button>
                   </div>
                 </fieldset>
 
-                <div
-                  className="engine-picker"
-                  onBlur={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget)) {
-                      setEnginePickerOpen(false);
-                    }
-                  }}
-                >
-                  <span id="removal-engine-label" className="field-label">
-                    ENGINE
-                  </span>
-                  <button
-                    id="removal-engine"
-                    type="button"
-                    className="engine-picker-trigger"
-                    aria-labelledby="removal-engine-label removal-engine-value"
-                    aria-haspopup="menu"
-                    aria-expanded={enginePickerOpen}
-                    aria-controls="removal-engine-menu"
-                    disabled={busy || !engineCatalog}
-                    onClick={() => setEnginePickerOpen((open) => !open)}
-                    data-tooltip="Choose the removal engine"
-                  >
-                    <span className="engine-picker-reticle" aria-hidden="true">
-                      <Crosshair size={15} />
-                    </span>
-                    <span className="engine-picker-copy">
-                      <small>
-                        {selectedEngine?.kind === "graphicsMethod"
-                          ? "GRAPHICS METHOD"
-                          : "AI SUBJECT ENGINE"}
-                      </small>
-                      <strong id="removal-engine-value">
-                        {selectedEngine?.displayName ?? "LOADING ENGINES"}
-                      </strong>
-                    </span>
-                    <ChevronDown
-                      className={enginePickerOpen ? "is-open" : undefined}
-                      size={17}
-                      aria-hidden="true"
-                    />
-                  </button>
-                  {enginePickerOpen && (
+                {removalEnabled ? (
+                  <>
                     <div
-                      id="removal-engine-menu"
-                      className="engine-picker-menu"
-                      role="menu"
-                      aria-labelledby="removal-engine-label"
+                      className="engine-picker"
+                      onBlur={(event) => {
+                        if (
+                          !event.currentTarget.contains(event.relatedTarget)
+                        ) {
+                          setEnginePickerOpen(false);
+                        }
+                      }}
                     >
-                      {engineCatalog?.engines.map((engine) => (
-                        <button
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={engine.id === engineId}
-                          className={
-                            engine.id === engineId
-                              ? "engine-picker-option selected"
-                              : "engine-picker-option"
-                          }
-                          data-engine-id={engine.id}
-                          key={engine.id}
-                          disabled={busy}
-                          onClick={() => {
-                            setEngineId(engine.id);
-                            setDownload(null);
-                            setEnginePickerOpen(false);
-                          }}
+                      <span id="removal-engine-label" className="field-label">
+                        ENGINE
+                      </span>
+                      <button
+                        id="removal-engine"
+                        type="button"
+                        className="engine-picker-trigger"
+                        aria-labelledby="removal-engine-label removal-engine-value"
+                        aria-haspopup="menu"
+                        aria-expanded={enginePickerOpen}
+                        aria-controls="removal-engine-menu"
+                        disabled={busy || !engineCatalog}
+                        onClick={() => setEnginePickerOpen((open) => !open)}
+                        data-tooltip="Choose the removal engine"
+                      >
+                        <span
+                          className="engine-picker-reticle"
+                          aria-hidden="true"
                         >
-                          <span className="engine-picker-option-mark">
-                            {engine.kind === "aiModel" ? "AI" : "FX"}
-                          </span>
-                          <span>
-                            <strong>{engine.displayName}</strong>
-                            <small>{engine.bestFor}</small>
-                          </span>
-                          <span className="engine-picker-option-state">
-                            {engine.requiresDownload
-                              ? engine.state === "ready"
-                                ? "READY"
-                                : "GET"
-                              : "BUILT-IN"}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {selectedEngine && (
-                  <div className="engine-copy">
-                    <p>{selectedEngine.description}</p>
-                    <small>
-                      <strong>Best for:</strong> {selectedEngine.bestFor}
-                    </small>
-                    {selectedEngine.kind === "graphicsMethod" && (
-                      <small className="engine-warning">
-                        <strong>Watch for:</strong> Border-touching or
-                        low-contrast artwork can be mistaken for background.
-                      </small>
-                    )}
-                  </div>
-                )}
-
-                {selectedEngine?.kind === "graphicsMethod" && (
-                  <fieldset className="graphics-policy-fieldset">
-                    <legend>MATCHED COLOR</legend>
-                    <div className="graphics-policy-choices">
-                      <button
-                        type="button"
-                        aria-pressed={
-                          graphicsBackgroundPolicy === "edgeConnected"
-                        }
-                        disabled={busy}
-                        data-tooltip="Keep background-colored lettering and fills enclosed by contrasting artwork"
-                        onClick={() =>
-                          setGraphicsBackgroundPolicy("edgeConnected")
-                        }
-                      >
-                        PROTECT ENCLOSED
+                          <Crosshair size={15} />
+                        </span>
+                        <span className="engine-picker-copy">
+                          <small>
+                            {selectedEngine?.kind === "graphicsMethod"
+                              ? "GRAPHICS METHOD"
+                              : "AI SUBJECT ENGINE"}
+                          </small>
+                          <strong id="removal-engine-value">
+                            {selectedEngine?.displayName ?? "LOADING ENGINES"}
+                          </strong>
+                        </span>
+                        <ChevronDown
+                          className={enginePickerOpen ? "is-open" : undefined}
+                          size={17}
+                          aria-hidden="true"
+                        />
                       </button>
-                      <button
-                        type="button"
-                        aria-pressed={
-                          graphicsBackgroundPolicy === "allMatching"
-                        }
-                        disabled={busy}
-                        data-tooltip="Remove every pixel matching the estimated border background"
-                        onClick={() =>
-                          setGraphicsBackgroundPolicy("allMatching")
-                        }
-                      >
-                        REMOVE ALL
-                      </button>
+                      {enginePickerOpen && (
+                        <div
+                          id="removal-engine-menu"
+                          className="engine-picker-menu"
+                          role="menu"
+                          aria-labelledby="removal-engine-label"
+                        >
+                          {engineCatalog?.engines.map((engine) => (
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={engine.id === engineId}
+                              className={
+                                engine.id === engineId
+                                  ? "engine-picker-option selected"
+                                  : "engine-picker-option"
+                              }
+                              data-engine-id={engine.id}
+                              key={engine.id}
+                              disabled={busy}
+                              onClick={() => {
+                                setEngineId(engine.id);
+                                setDownload(null);
+                                setEnginePickerOpen(false);
+                              }}
+                            >
+                              <span className="engine-picker-option-mark">
+                                {engine.kind === "aiModel" ? "AI" : "FX"}
+                              </span>
+                              <span>
+                                <strong>{engine.displayName}</strong>
+                                <small>{engine.bestFor}</small>
+                              </span>
+                              <span className="engine-picker-option-state">
+                                {engine.requiresDownload
+                                  ? engine.state === "ready"
+                                    ? "READY"
+                                    : "GET"
+                                  : "BUILT-IN"}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  </fieldset>
-                )}
 
-                <div className="strength-heading">
-                  <label className="field-label" htmlFor="removal-strength">
-                    STRENGTH
-                  </label>
-                  <output htmlFor="removal-strength">
-                    {strength}% ·{" "}
-                    {strength === 50
-                      ? "standard"
-                      : strength < 50
-                        ? "gentler"
-                        : "stronger"}
-                  </output>
-                </div>
-                <input
-                  id="removal-strength"
-                  className="strength-range"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={strength}
-                  disabled={busy}
-                  onChange={(event) => setStrength(Number(event.target.value))}
-                  aria-describedby="strength-help"
-                  aria-valuetext={`${strength} percent, ${strength === 50 ? "standard" : strength < 50 ? "gentler removal" : "stronger removal"}`}
-                />
-                <div className="range-labels" aria-hidden="true">
-                  <span>Preserve</span>
-                  <span>Standard</span>
-                  <span>Aggressive</span>
-                </div>
-                <p id="strength-help" className="strength-help">
-                  {selectedEngine?.kind === "graphicsMethod"
-                    ? "Higher values remove a wider range of colors around the estimated border background; 50 is standard."
-                    : "Below 50 keeps more uncertain mask pixels; above 50 removes more. Exact model background stays removed."}
-                </p>
-
-                {!selectedEngine ? (
-                  <div className="model-download">
-                    <p>Loading the local engine catalog…</p>
-                  </div>
-                ) : selectedEngine.requiresDownload &&
-                  selectedEngine.state !== "ready" ? (
-                  <div className="model-download">
-                    <p>
-                      MODEL REQUIRED ·{" "}
-                      {formatBytes(selectedEngine?.sizeBytes ?? 0)}
-                    </p>
-                    {installing ? (
-                      <div className="download-progress">
-                        <div>
-                          <span>Downloading model</span>
-                          <strong>{download?.percent ?? 0}%</strong>
-                        </div>
-                        <div className="progress-track">
-                          <span
-                            style={{ width: `${download?.percent ?? 0}%` }}
-                          />
-                        </div>
+                    {selectedEngine && (
+                      <div className="engine-copy">
+                        <p>{selectedEngine.description}</p>
+                        <small>
+                          <strong>Best for:</strong> {selectedEngine.bestFor}
+                        </small>
+                        {selectedEngine.kind === "graphicsMethod" && (
+                          <small className="engine-warning">
+                            <strong>Watch for:</strong> Border-touching or
+                            low-contrast artwork can be mistaken for background.
+                          </small>
+                        )}
                       </div>
-                    ) : (
+                    )}
+
+                    {selectedEngine?.kind === "graphicsMethod" && (
+                      <fieldset className="graphics-policy-fieldset">
+                        <legend>MATCHED COLOR</legend>
+                        <div className="graphics-policy-choices">
+                          <button
+                            type="button"
+                            aria-pressed={
+                              graphicsBackgroundPolicy === "edgeConnected"
+                            }
+                            disabled={busy}
+                            data-tooltip="Keep background-colored lettering and fills enclosed by contrasting artwork"
+                            onClick={() =>
+                              setGraphicsBackgroundPolicy("edgeConnected")
+                            }
+                          >
+                            PROTECT ENCLOSED
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={
+                              graphicsBackgroundPolicy === "allMatching"
+                            }
+                            disabled={busy}
+                            data-tooltip="Remove every pixel matching the estimated border background"
+                            onClick={() =>
+                              setGraphicsBackgroundPolicy("allMatching")
+                            }
+                          >
+                            REMOVE ALL
+                          </button>
+                        </div>
+                      </fieldset>
+                    )}
+
+                    <div className="strength-heading">
+                      <label className="field-label" htmlFor="removal-strength">
+                        STRENGTH
+                      </label>
+                      <div className="strength-readout">
+                        {strength !== 50 && (
+                          <button
+                            type="button"
+                            className="strength-reset-button"
+                            disabled={busy}
+                            onClick={() => setStrength(50)}
+                          >
+                            RESET 50%
+                          </button>
+                        )}
+                        <output htmlFor="removal-strength">
+                          {strength}% ·{" "}
+                          {strength === 50
+                            ? "standard"
+                            : strength < 50
+                              ? "gentler"
+                              : "stronger"}
+                        </output>
+                      </div>
+                    </div>
+                    <input
+                      id="removal-strength"
+                      className="strength-range"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={strength}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setStrength(Number(event.target.value))
+                      }
+                      aria-describedby="strength-help"
+                      aria-valuetext={`${strength} percent, ${strength === 50 ? "standard" : strength < 50 ? "gentler removal" : "stronger removal"}`}
+                    />
+                    <div className="range-labels" aria-hidden="true">
+                      <span>Preserve</span>
+                      <span>Standard</span>
+                      <span>Aggressive</span>
+                    </div>
+                    <p id="strength-help" className="strength-help">
+                      {selectedEngine?.kind === "graphicsMethod"
+                        ? "Higher values remove a wider range of colors around the estimated border background; 50 is standard."
+                        : "Below 50 keeps more uncertain mask pixels; above 50 removes more. Exact model background stays removed."}
+                    </p>
+
+                    {!selectedEngine ? (
+                      <div className="model-download">
+                        <p>Loading the local engine catalog…</p>
+                      </div>
+                    ) : selectedEngine.requiresDownload &&
+                      selectedEngine.state !== "ready" ? (
+                      <div className="model-download">
+                        <p>
+                          MODEL REQUIRED ·{" "}
+                          {formatBytes(selectedEngine?.sizeBytes ?? 0)}
+                        </p>
+                        {installing ? (
+                          <div className="download-progress">
+                            <div>
+                              <span>Downloading model</span>
+                              <strong>{download?.percent ?? 0}%</strong>
+                            </div>
+                            <div className="progress-track">
+                              <span
+                                style={{ width: `${download?.percent ?? 0}%` }}
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            className="button model-button"
+                            disabled={busy}
+                            onClick={() =>
+                              selectedEngine &&
+                              void installEngine(selectedEngine).catch(
+                                () => undefined,
+                              )
+                            }
+                          >
+                            <Download size={16} /> Download and verify
+                          </button>
+                        )}
+                      </div>
+                    ) : selectedEngine.requiresDownload &&
+                      selectedEngine.state === "ready" ? (
+                      <div className="model-ready">
+                        <ShieldCheck size={14} aria-hidden="true" />
+                        <span>
+                          Checksum-verified locally · ready offline (
+                          {formatBytes(selectedEngine.sizeBytes)})
+                        </span>
+                      </div>
+                    ) : null}
+                    {selectedEngine?.sourceUrl && (
                       <button
-                        className="button model-button"
-                        disabled={busy}
+                        className="source-link"
                         onClick={() =>
-                          selectedEngine &&
-                          void installEngine(selectedEngine).catch(
-                            () => undefined,
+                          void openUrl(selectedEngine.sourceUrl!).catch(
+                            (error) => setNotice(messageFrom(error)),
                           )
                         }
                       >
-                        <Download size={16} /> Download and verify
+                        {selectedEngine.license} model source{" "}
+                        <ExternalLink size={12} />
                       </button>
                     )}
+                  </>
+                ) : (
+                  <div className="pipeline-bypass-card">
+                    <div className="pipeline-bypass-heading">
+                      <Layers size={16} aria-hidden="true" />
+                      <div>
+                        <span>MODEL-FREE PIPELINE</span>
+                        <strong>FORMAT · RESIZE · COMPOSITE</strong>
+                      </div>
+                    </div>
+                    <p>
+                      Runs EXIF-aware decode, optional scene-linear Lanczos-3
+                      resize, optional saved backdrop, and atomic encoding with
+                      no AI model or network access.
+                    </p>
                   </div>
-                ) : null}
-                {selectedEngine?.sourceUrl && (
-                  <button
-                    className="source-link"
-                    onClick={() =>
-                      void openUrl(selectedEngine.sourceUrl!).catch((error) =>
-                        setNotice(messageFrom(error)),
-                      )
-                    }
-                  >
-                    {selectedEngine.license} model source{" "}
-                    <ExternalLink size={12} />
-                  </button>
                 )}
                 {selectedCompletedItem && (
                   <section
@@ -2352,255 +2714,6 @@ function App() {
                     </button>
                   </section>
                 )}
-                <fieldset className="settings-fieldset watch-fieldset">
-                  <legend>Watch folders</legend>
-                  <p className="watch-help">
-                    Monitor folders while the app is open. Processing never runs
-                    hidden in the background.
-                  </p>
-                  <div className="watch-controls">
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={busy || !watchDocument}
-                      aria-pressed={
-                        watchDocument ? !watchDocument.paused : false
-                      }
-                      onClick={() => void toggleWatchPaused()}
-                    >
-                      {watchDocument?.paused ? (
-                        <>
-                          <Play size={15} /> Resume watching
-                        </>
-                      ) : (
-                        <>
-                          <CircleStop size={15} /> Pause watching
-                        </>
-                      )}
-                    </button>
-                    <label className="watch-toggle">
-                      <input
-                        type="checkbox"
-                        checked={watchDocument?.autoProcess ?? false}
-                        disabled={
-                          busy || !watchDocument || watchDocument.paused
-                        }
-                        onChange={() => void toggleWatchAutoProcess()}
-                      />
-                      Auto-process stable files
-                    </label>
-                  </div>
-                  <div className="watch-status" aria-live="polite">
-                    <span>
-                      {watchStatus?.activeRoots ??
-                        watchDocument?.roots.filter((root) => root.enabled)
-                          .length ??
-                        0}{" "}
-                      active root
-                      {(watchStatus?.activeRoots ??
-                        watchDocument?.roots.filter((root) => root.enabled)
-                          .length ??
-                        0) === 1
-                        ? ""
-                        : "s"}
-                    </span>
-                    {(watchStatus?.quarantinedCount ??
-                      watchDocument?.quarantined.length ??
-                      0) > 0 && (
-                      <span>
-                        ·{" "}
-                        {watchStatus?.quarantinedCount ??
-                          watchDocument?.quarantined.length}{" "}
-                        quarantined
-                      </span>
-                    )}
-                    {watchStatus?.lastError && (
-                      <span className="watch-error">
-                        · {watchStatus.lastError}
-                      </span>
-                    )}
-                  </div>
-                  <ul className="watch-root-list">
-                    {(watchDocument?.roots ?? []).map((root) => (
-                      <li key={root.id}>
-                        <div>
-                          <strong>{compactPath(root.path, 28)}</strong>
-                          <small>
-                            {root.recursive ? "Recursive" : "Top level only"} ·{" "}
-                            {root.startupScan === "existingOnly"
-                              ? "Scans existing files on start"
-                              : "New files only"}
-                          </small>
-                        </div>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={`Remove watch folder ${root.path}`}
-                          disabled={busy}
-                          onClick={() => void removeWatchFolderRoot(root.id)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={busy}
-                    onClick={() => void addWatchFolderRoot()}
-                  >
-                    <FolderOpen size={16} /> Add watch folder
-                  </button>
-                </fieldset>
-                <fieldset className="settings-fieldset batch-performance-fieldset">
-                  <legend>Batch throughput</legend>
-                  <p className="watch-help">
-                    Standard processes one image at a time for the lowest memory
-                    use. Performance overlaps decode and encode for
-                    conversion-only and Graphics &amp; Text batches; AI removal
-                    still runs one image at a time.
-                  </p>
-                  <div className="watch-controls">
-                    <label className="radio-label">
-                      <input
-                        type="radio"
-                        name="batch-performance-mode"
-                        value="standard"
-                        checked={batchPerformanceMode === "standard"}
-                        disabled={busy}
-                        onChange={() => setBatchPerformanceMode("standard")}
-                      />
-                      Standard
-                    </label>
-                    <label className="radio-label">
-                      <input
-                        type="radio"
-                        name="batch-performance-mode"
-                        value="performance"
-                        checked={batchPerformanceMode === "performance"}
-                        disabled={busy}
-                        onChange={() => setBatchPerformanceMode("performance")}
-                      />
-                      Performance
-                    </label>
-                  </div>
-                </fieldset>
-                <fieldset className="settings-fieldset context-actions-fieldset">
-                  <legend>Open with</legend>
-                  <p className="watch-help">
-                    Add a reversible OS Open with / Process with entry for
-                    supported images. Nothing is registered until you install it
-                    here.
-                  </p>
-                  <div className="watch-status" aria-live="polite">
-                    <span>
-                      {contextActionStatus?.installed
-                        ? "Installed"
-                        : "Not installed"}
-                    </span>
-                    {contextActionStatus?.detail && (
-                      <span> · {contextActionStatus.detail}</span>
-                    )}
-                  </div>
-                  <div className="watch-controls">
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={busy || contextActionStatus?.installed}
-                      onClick={() => void installContextActions()}
-                    >
-                      <ExternalLink size={15} /> Install integration
-                    </button>
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={busy || !contextActionStatus?.installed}
-                      onClick={() => void removeContextActions()}
-                    >
-                      <Trash2 size={15} /> Remove integration
-                    </button>
-                  </div>
-                </fieldset>
-                {appVersion && (
-                  <div className="update-channel-block">
-                    <p
-                      className="app-version-line"
-                      aria-label="Application version"
-                    >
-                      v{appVersion.version} · {appVersion.channel} · manual
-                      updates only
-                    </p>
-                    <button
-                      type="button"
-                      className="button secondary update-check-button"
-                      disabled={busy || updateChecking}
-                      onClick={() => void checkForUpdates()}
-                      data-tooltip="Fetch the signed release manifest only when you click"
-                    >
-                      {updateChecking ? (
-                        <>
-                          <LoaderCircle size={15} className="spin" /> Checking…
-                        </>
-                      ) : (
-                        <>
-                          <Download size={15} /> Check for updates
-                        </>
-                      )}
-                    </button>
-                    {updateCheck && (
-                      <div
-                        className={`update-check-result update-check-result--${updateCheck.status}`}
-                        role="status"
-                        aria-live="polite"
-                      >
-                        {updateCheck.status === "upToDate" && (
-                          <p>You already have the latest published release.</p>
-                        )}
-                        {updateCheck.status === "upgradeAvailable" && (
-                          <>
-                            <p>
-                              Version {updateCheck.offeredVersion} is available
-                              on the {updateCheck.channel} channel.
-                            </p>
-                            {updateCheck.releaseNotes && (
-                              <p className="update-release-notes">
-                                {updateCheck.releaseNotes}
-                              </p>
-                            )}
-                            {updateCheck.rollbackGuidance && (
-                              <p className="update-rollback-guidance">
-                                {updateCheck.rollbackGuidance}
-                              </p>
-                            )}
-                            {updateCheck.artifactUrl && (
-                              <button
-                                type="button"
-                                className="button secondary"
-                                onClick={() =>
-                                  void openUrl(updateCheck.artifactUrl!).catch(
-                                    (error) => setNotice(messageFrom(error)),
-                                  )
-                                }
-                              >
-                                <ExternalLink size={15} /> Open download page
-                              </button>
-                            )}
-                          </>
-                        )}
-                        {updateCheck.status === "downgradeOffered" && (
-                          <p>
-                            {updateCheck.error ??
-                              "The published manifest is older than this installation."}
-                          </p>
-                        )}
-                        {updateCheck.status === "error" && (
-                          <p>{updateCheck.error ?? "Update check failed."}</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
                 <button
                   className="output-summary"
                   aria-expanded={outputPanelOpen}
@@ -2611,7 +2724,10 @@ function App() {
                 >
                   <span>OUTPUT SETTINGS</span>
                   <strong>
-                    {outputFormatLabel(outputFormat)} ·{" "}
+                    {outputFormatLabel(outputFormat)}
+                    {resizeEnabled
+                      ? ` · ${resizeWidth}×${resizeHeight}`
+                      : ""} ·{" "}
                     {outputDirectory
                       ? compactPath(outputDirectory, 18)
                       : "ORIGINAL FOLDER"}
@@ -3497,20 +3613,348 @@ function App() {
                 </div>
               </section>
 
+              <section
+                id="system-controls"
+                className="settings-card output-drawer system-drawer"
+                hidden={!systemPanelOpen}
+                role="region"
+                aria-label="System tools and automation"
+              >
+                <div className="output-drawer-heading system-drawer-heading">
+                  <div>
+                    <span>SYSTEM &amp; AUTOMATION</span>
+                    <h2>
+                      {watchActive
+                        ? `WATCHING ${activeWatchRoots} FOLDER${activeWatchRoots === 1 ? "" : "S"}`
+                        : batchPerformanceMode === "performance"
+                          ? "PERFORMANCE MODE"
+                          : "LOCAL TOOLS"}
+                    </h2>
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label="Close system controls"
+                    onClick={() => setActiveWorkspacePanel(null)}
+                    data-tooltip="Close system panel (Escape)"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <div className="output-drawer-scroll system-drawer-scroll">
+                  <fieldset className="settings-fieldset system-card batch-performance-fieldset">
+                    <legend>Batch throughput</legend>
+                    <p className="watch-help">
+                      Standard processes one image at a time for the lowest
+                      memory use. Performance overlaps decode and encode for
+                      conversion-only and Graphics &amp; Text batches; AI
+                      removal still runs one image at a time.
+                    </p>
+                    <div className="throughput-choices" role="radiogroup">
+                      <label
+                        className={`radio-card${batchPerformanceMode === "standard" ? " is-selected" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="batch-performance-mode"
+                          value="standard"
+                          checked={batchPerformanceMode === "standard"}
+                          disabled={busy}
+                          onChange={() =>
+                            updateBatchPerformanceMode("standard")
+                          }
+                        />
+                        <span>
+                          <strong>Standard</strong>
+                          <small>Sequential · lowest memory</small>
+                        </span>
+                      </label>
+                      <label
+                        className={`radio-card${batchPerformanceMode === "performance" ? " is-selected" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="batch-performance-mode"
+                          value="performance"
+                          checked={batchPerformanceMode === "performance"}
+                          disabled={busy}
+                          onChange={() =>
+                            updateBatchPerformanceMode("performance")
+                          }
+                        />
+                        <span>
+                          <strong>Performance</strong>
+                          <small>2× IO overlap for format &amp; graphics</small>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <fieldset className="settings-fieldset system-card watch-fieldset">
+                    <legend>Watch folders</legend>
+                    <p className="watch-help">
+                      Monitor folders while the app is open. Processing never
+                      runs hidden in the background.
+                    </p>
+                    <div className="watch-controls">
+                      <button
+                        type="button"
+                        className="button secondary system-action-button"
+                        disabled={busy || !watchDocument}
+                        aria-pressed={
+                          watchDocument ? !watchDocument.paused : false
+                        }
+                        onClick={() => void toggleWatchPaused()}
+                      >
+                        {watchDocument?.paused ? (
+                          <>
+                            <Play size={14} /> Resume watching
+                          </>
+                        ) : (
+                          <>
+                            <CircleStop size={14} /> Pause watching
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary system-action-button"
+                        disabled={busy}
+                        onClick={() => void addWatchFolderRoot()}
+                      >
+                        <FolderOpen size={14} /> Add watch folder
+                      </button>
+                    </div>
+                    <label className="check-row watch-toggle-row">
+                      <input
+                        type="checkbox"
+                        checked={watchDocument?.autoProcess ?? false}
+                        disabled={
+                          busy || !watchDocument || watchDocument.paused
+                        }
+                        onChange={() => void toggleWatchAutoProcess()}
+                      />
+                      <span>
+                        <strong>Auto-process stable files</strong>
+                        <small>
+                          Queues and runs newly settled images automatically.
+                        </small>
+                      </span>
+                    </label>
+                    <div className="watch-status" aria-live="polite">
+                      <span>
+                        {activeWatchRoots} active root
+                        {activeWatchRoots === 1 ? "" : "s"}
+                      </span>
+                      {(watchStatus?.quarantinedCount ??
+                        watchDocument?.quarantined.length ??
+                        0) > 0 && (
+                        <>
+                          <span>
+                            ·{" "}
+                            {watchStatus?.quarantinedCount ??
+                              watchDocument?.quarantined.length}{" "}
+                            quarantined
+                          </span>
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={busy}
+                            onClick={() => void clearWatchQuarantine()}
+                          >
+                            CLEAR QUARANTINE
+                          </button>
+                        </>
+                      )}
+                      {watchStatus?.lastError && (
+                        <span className="watch-error">
+                          · {watchStatus.lastError}
+                        </span>
+                      )}
+                    </div>
+                    {(watchDocument?.roots ?? []).length > 0 && (
+                      <ul className="watch-root-list">
+                        {(watchDocument?.roots ?? []).map((root) => (
+                          <li key={root.id}>
+                            <div>
+                              <strong title={root.path}>
+                                {compactPath(root.path, 34)}
+                              </strong>
+                              <small>
+                                {root.recursive
+                                  ? "Recursive"
+                                  : "Top level only"}{" "}
+                                ·{" "}
+                                {root.startupScan === "existingOnly"
+                                  ? "Scans existing files on start"
+                                  : "New files only"}
+                              </small>
+                            </div>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={`Remove watch folder ${root.path}`}
+                              disabled={busy}
+                              onClick={() =>
+                                void removeWatchFolderRoot(root.id)
+                              }
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </fieldset>
+
+                  <fieldset className="settings-fieldset system-card context-actions-fieldset">
+                    <legend>Open with</legend>
+                    <p className="watch-help">
+                      Add a reversible OS Open with / Process with entry for
+                      supported images. Nothing is registered until you install
+                      it here.
+                    </p>
+                    <div className="watch-status" aria-live="polite">
+                      <strong>
+                        {contextActionStatus?.installed
+                          ? "Installed"
+                          : "Not installed"}
+                      </strong>
+                      {contextActionStatus?.detail && (
+                        <span> · {contextActionStatus.detail}</span>
+                      )}
+                    </div>
+                    <div className="watch-controls">
+                      <button
+                        type="button"
+                        className="button secondary system-action-button"
+                        disabled={busy || contextActionStatus?.installed}
+                        onClick={() => void installContextActions()}
+                      >
+                        <ExternalLink size={14} /> Install integration
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary system-action-button"
+                        disabled={busy || !contextActionStatus?.installed}
+                        onClick={() => void removeContextActions()}
+                      >
+                        <Trash2 size={14} /> Remove integration
+                      </button>
+                    </div>
+                  </fieldset>
+
+                  {appVersion && (
+                    <section className="system-card update-channel-block">
+                      <span className="field-label">
+                        VERSION &amp; MANUAL UPDATES
+                      </span>
+                      <p
+                        className="app-version-line"
+                        aria-label="Application version"
+                      >
+                        v{appVersion.version} · {appVersion.channel} · manual
+                        updates only
+                      </p>
+                      <button
+                        type="button"
+                        className="button secondary system-action-button update-check-button"
+                        disabled={busy || updateChecking}
+                        onClick={() => void checkForUpdates()}
+                        data-tooltip="Fetch the signed release manifest only when you click"
+                      >
+                        {updateChecking ? (
+                          <>
+                            <LoaderCircle size={14} className="spin" />{" "}
+                            Checking…
+                          </>
+                        ) : (
+                          <>
+                            <Download size={14} /> Check for updates
+                          </>
+                        )}
+                      </button>
+                      {updateCheck && (
+                        <div
+                          className={`update-check-result update-check-result--${updateCheck.status}`}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {updateCheck.status === "upToDate" && (
+                            <p>
+                              You already have the latest published release.
+                            </p>
+                          )}
+                          {updateCheck.status === "upgradeAvailable" && (
+                            <>
+                              <p>
+                                Version {updateCheck.offeredVersion} is
+                                available on the {updateCheck.channel} channel.
+                              </p>
+                              {updateCheck.releaseNotes && (
+                                <p className="update-release-notes">
+                                  {updateCheck.releaseNotes}
+                                </p>
+                              )}
+                              {updateCheck.rollbackGuidance && (
+                                <p className="update-rollback-guidance">
+                                  {updateCheck.rollbackGuidance}
+                                </p>
+                              )}
+                              {updateCheck.artifactUrl && (
+                                <button
+                                  type="button"
+                                  className="button secondary system-action-button"
+                                  onClick={() =>
+                                    void openUrl(
+                                      updateCheck.artifactUrl!,
+                                    ).catch((error) =>
+                                      setNotice(messageFrom(error)),
+                                    )
+                                  }
+                                >
+                                  <ExternalLink size={14} /> Open download page
+                                </button>
+                              )}
+                            </>
+                          )}
+                          {updateCheck.status === "downgradeOffered" && (
+                            <p>
+                              {updateCheck.error ??
+                                "The published manifest is older than this installation."}
+                            </p>
+                          )}
+                          {updateCheck.status === "error" && (
+                            <p>{updateCheck.error ?? "Update check failed."}</p>
+                          )}
+                        </div>
+                      )}
+                      <div className="about-attribution">
+                        <span>MIT License · Privacy-first local tool</span>
+                        <small>
+                          Copyright (c) 2026 ALEKSANDR ORESHKIN &amp; CYBER
+                          FRACTURE
+                        </small>
+                        <button
+                          type="button"
+                          className="source-link"
+                          onClick={() =>
+                            void openUrl("https://cyberfracture.com").catch(
+                              (error) => setNotice(messageFrom(error)),
+                            )
+                          }
+                        >
+                          cyberfracture.com <ExternalLink size={11} />
+                        </button>
+                      </div>
+                    </section>
+                  )}
+                </div>
+              </section>
+
               {items.length > 0 && (
                 <section className="batch-summary">
                   <div>
-                    <span>
-                      {batchActive
-                        ? batchPhase === "pausing"
-                          ? "Pausing"
-                          : batchPhase === "stopping"
-                            ? "Stopping"
-                            : "Running"
-                        : batchPhase === "paused"
-                          ? "Paused"
-                          : "Complete"}
-                    </span>
+                    <span>{batchSummaryLabel}</span>
                     <strong>
                       {completedCount}/{items.length}
                     </strong>
@@ -3604,7 +4048,7 @@ function App() {
               ) : batchPhase === "paused" ? (
                 <button
                   className="button launch-button"
-                  disabled={!queued.length || busy || !selectedEngine}
+                  disabled={!canLaunchBatch}
                   onClick={() => void startBatch()}
                   title="Resume processing the remaining queued images."
                 >
@@ -3615,11 +4059,11 @@ function App() {
               ) : (
                 <button
                   className="button launch-button"
-                  disabled={!queued.length || busy || !selectedEngine}
+                  disabled={!canLaunchBatch}
                   onClick={() => void startBatch()}
                 >
                   <Play size={18} fill="currentColor" />
-                  DESTROY BACKGROUNDS
+                  {removalEnabled ? "DESTROY BACKGROUNDS" : "PROCESS IMAGES"}
                   {queued.length > 0 && <span>{queued.length}</span>}
                 </button>
               )}
@@ -3651,6 +4095,7 @@ function App() {
             strength: inspectedPipeline
               ? inspectedRemoval?.strength
               : inspectedItem.strengthUsed,
+            outputMeta: inspectedOutputMeta,
             outputDescription: inspectedPipeline
               ? describeSavedOutput(inspectedPipeline)
               : undefined,

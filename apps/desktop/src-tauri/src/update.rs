@@ -6,7 +6,7 @@ use bg_core::{
 use reqwest::blocking::Client;
 use serde::Serialize;
 
-pub const UPDATE_MANIFEST_URL: &str = "https://raw.githubusercontent.com/example/bg-destroyer-9000/main/releases/stable-update-manifest.json";
+pub const UPDATE_MANIFEST_URL: &str = "https://raw.githubusercontent.com/masterhej/BG-DESTROYER-9000/main/releases/stable-update-manifest.json";
 pub const MAX_UPDATE_MANIFEST_BYTES: usize = 64 * 1024;
 pub const UPDATE_SIGNING_PUBLIC_KEY_HEX: &str =
     include_str!("../../../../releases/update-signing-public-key.hex");
@@ -186,7 +186,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn maps_release_target_for_linux_x64() {
-        assert_eq!(current_release_target(), "linux-x64");
+    fn maps_release_target_for_current_platform() {
+        let expected = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            "linux-x64"
+        } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            "windows-x64"
+        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            "macos-arm64"
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            "macos-x64"
+        } else {
+            "unknown"
+        };
+        assert_eq!(current_release_target(), expected);
+    }
+
+    #[test]
+    fn embedded_update_public_key_is_valid_ed25519_hex() {
+        let trimmed = UPDATE_SIGNING_PUBLIC_KEY_HEX.trim();
+        assert_eq!(trimmed.len(), 64);
+        assert!(trimmed.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let sample = bg_core::UpdateManifest {
+            schema_version: 1,
+            channel: "stable".to_owned(),
+            version: "0.1.0".to_owned(),
+            published_at: "2026-12-18T00:00:00Z".to_owned(),
+            release_notes: "Initial release.".to_owned(),
+            rollback_guidance: "Reinstall the previous package.".to_owned(),
+            artifacts: vec![bg_core::UpdateArtifact {
+                target: "linux-x64".to_owned(),
+                url: "https://github.com/masterhej/BG-DESTROYER-9000/releases/tag/v0.1.0"
+                    .to_owned(),
+                sha256: "a".repeat(64),
+                size_bytes: 1024,
+            }],
+            signature: Some("0".repeat(128)),
+        };
+        assert!(matches!(
+            sample.verify_signature(trimmed),
+            Err(UpdateManifestError::InvalidSignature)
+        ));
     }
 }

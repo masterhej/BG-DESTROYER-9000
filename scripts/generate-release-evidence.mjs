@@ -44,7 +44,9 @@ async function sha256File(filePath) {
 }
 
 async function ensureCargoCyclonedx() {
-  const binary = path.join(cargoToolsHome, "bin", "cargo-cyclonedx");
+  const executable =
+    process.platform === "win32" ? "cargo-cyclonedx.exe" : "cargo-cyclonedx";
+  const binary = path.join(cargoToolsHome, "bin", executable);
   try {
     await fs.access(binary);
     return;
@@ -87,7 +89,12 @@ async function generateCargoSbom() {
 }
 
 function pnpmLicenseMap() {
-  return JSON.parse(run("pnpm", ["licenses", "list", "--json"]));
+  const command = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  return JSON.parse(
+    run(command, ["licenses", "list", "--json"], {
+      shell: process.platform === "win32",
+    }),
+  );
 }
 
 async function readJson(filePath) {

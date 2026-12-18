@@ -3,6 +3,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type SyntheticEvent,
+  type WheelEvent as ReactWheelEvent,
   useEffect,
   useId,
   useRef,
@@ -97,6 +98,7 @@ export function ResultInspector({
   const [customColor, setCustomColor] = useState(DEFAULT_PREVIEW_COLOR);
   const [zoom, setZoom] = useState(DEFAULT_INSPECTOR_ZOOM);
   const [splitPosition, setSplitPosition] = useState(DEFAULT_SPLIT_POSITION);
+  const [peekOriginal, setPeekOriginal] = useState(false);
   const [panning, setPanning] = useState(false);
   const [previewSize, setPreviewSize] = useState<PreviewSize | null>(null);
   const [viewportSize, setViewportSize] = useState<PreviewSize>({
@@ -113,7 +115,11 @@ export function ResultInspector({
 
   const hasOriginal = Boolean(originalPreview);
   const hasResult = Boolean(resultPreview);
-  const mode = resolveInspectorMode(requestedMode, hasOriginal, hasResult);
+  const mode = resolveInspectorMode(
+    peekOriginal && hasOriginal ? "original" : requestedMode,
+    hasOriginal,
+    hasResult,
+  );
   const normalizedColor = normalizePreviewColor(customColor);
   const previewStyle = {
     "--result-inspector-custom-color": normalizedColor,
@@ -167,6 +173,56 @@ export function ResultInspector({
         return;
       }
 
+      const target = event.target;
+      const inInput =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+      if (!inInput) {
+        if (event.key === "+" || event.key === "=") {
+          event.preventDefault();
+          setZoom((current) => stepInspectorZoom(current, 1));
+          return;
+        }
+        if (event.key === "-" || event.key === "_") {
+          event.preventDefault();
+          setZoom((current) => stepInspectorZoom(current, -1));
+          return;
+        }
+        if (event.key === "0") {
+          event.preventDefault();
+          setZoom(DEFAULT_INSPECTOR_ZOOM);
+          setSplitPosition(DEFAULT_SPLIT_POSITION);
+          viewportRef.current?.scrollTo({ left: 0, top: 0 });
+          return;
+        }
+        if (event.key === "1" && hasOriginal) {
+          event.preventDefault();
+          setRequestedMode("original");
+          return;
+        }
+        if (event.key === "2" && hasResult) {
+          event.preventDefault();
+          setRequestedMode("result");
+          return;
+        }
+        if (event.key === "3" && hasOriginal && hasResult) {
+          event.preventDefault();
+          setRequestedMode("split");
+          return;
+        }
+        if (
+          event.code === "Space" &&
+          hasOriginal &&
+          !(target instanceof HTMLButtonElement)
+        ) {
+          event.preventDefault();
+          setPeekOriginal(true);
+          return;
+        }
+      }
+
       if (event.key !== "Tab" || !dialogRef.current) return;
       const focusable = Array.from(
         dialogRef.current.querySelectorAll<HTMLElement>(
@@ -194,9 +250,26 @@ export function ResultInspector({
       }
     }
 
+    function handleKeyUp(event: KeyboardEvent) {
+      if (event.code === "Space") {
+        setPeekOriginal(false);
+      }
+    }
+
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+    document.addEventListener("keyup", handleKeyUp);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [hasOriginal, hasResult, onClose]);
+
+  function handleViewportWheel(event: ReactWheelEvent<HTMLDivElement>) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const direction = event.deltaY < 0 ? 1 : -1;
+    updateZoom(stepInspectorZoom(zoom, direction));
+  }
 
   function updateZoom(value: number) {
     const next = clampInspectorZoom(value);
@@ -413,6 +486,7 @@ export function ResultInspector({
               {item.strength === undefined
                 ? ""
                 : ` · Strength ${item.strength}`}
+              {item.outputMeta ? ` · ${item.outputMeta}` : ""}
             </span>
           </div>
           <div className="result-inspector-header-actions">
@@ -468,6 +542,7 @@ export function ResultInspector({
                   key={option.value}
                   aria-pressed={mode === option.value}
                   disabled={disabled}
+                  title={`${option.label} view (${option.value === "original" ? "1" : option.value === "result" ? "2" : "3"})`}
                   onClick={() => setRequestedMode(option.value)}
                 >
                   <Icon size={14} /> {option.label}
@@ -559,6 +634,7 @@ export function ResultInspector({
           onPointerMove={movePan}
           onPointerUp={endPan}
           onPointerCancel={endPan}
+          onWheel={handleViewportWheel}
           aria-label={`${mode} preview of ${item.name}`}
           tabIndex={0}
         >
@@ -621,6 +697,9 @@ export function ResultInspector({
             {item.outputDescription ??
               "Checker, white, black, and custom colors are previews only. The saved file remains a transparent PNG."}
           </p>
+          <span className="result-inspector-shortcuts">
+            Keys: 1/2/3 view · +/−/0 zoom · Space peek original · Esc close
+          </span>
           {error && (
             <div className="result-inspector-error" role="alert">
               <AlertCircle size={15} /> {error}

@@ -12,6 +12,9 @@ describe("conversion helpers", () => {
     expect(hexToRgb("#12aBcD")).toEqual({ red: 18, green: 171, blue: 205 });
     expect(rgbToHex({ red: 18, green: 171, blue: 205 })).toBe("#12abcd");
     expect(() => hexToRgb("white")).toThrow(/six-digit/i);
+    expect(() => hexToRgb("white", "saved background color")).toThrow(
+      /six-digit saved background color/i,
+    );
   });
 
   it("builds only format-specific options", () => {

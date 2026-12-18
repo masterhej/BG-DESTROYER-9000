@@ -12,6 +12,7 @@ const result = spawnSync(
   ["--dir", "apps/desktop", "tauri", "build", ...process.argv.slice(2)],
   {
     env: environment,
+    shell: process.platform === "win32",
     stdio: "inherit",
   },
 );

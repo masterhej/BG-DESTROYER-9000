@@ -13,7 +13,10 @@ async function filesBelow(directory) {
   const nested = await Promise.all(
     entries.map((entry) => {
       const absolute = path.join(directory, entry.name);
-      return entry.isDirectory() ? filesBelow(absolute) : [absolute];
+      if (entry.isSymbolicLink()) return [];
+      if (entry.isDirectory()) return filesBelow(absolute);
+      if (entry.isFile()) return [absolute];
+      return [];
     }),
   );
   return nested.flat();

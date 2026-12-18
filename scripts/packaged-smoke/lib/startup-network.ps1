@@ -68,8 +68,11 @@ function Assert-PackagedSmokeReport {
 function Find-InstalledDesktopBinary {
   param(
     [string[]]$SearchRoots = @(
+      (Join-Path $env:LOCALAPPDATA "BG Destroyer 9000"),
+      (Join-Path $env:LOCALAPPDATA "BG Destroyer 9000 (Offline WebView2)"),
       (Join-Path $env:LOCALAPPDATA "Programs"),
       (Join-Path ${env:ProgramFiles} "BG Destroyer 9000"),
+      (Join-Path ${env:ProgramFiles} "BG Destroyer 9000 (Offline WebView2)"),
       (Join-Path ${env:ProgramFiles(x86)} "BG Destroyer 9000")
     )
   )

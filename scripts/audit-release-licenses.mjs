@@ -26,7 +26,13 @@ function cargoPackages() {
 }
 
 function pnpmLicenseMap() {
-  return JSON.parse(run("pnpm", ["licenses", "list", "--json"], { cwd: process.cwd() }));
+  const command = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  return JSON.parse(
+    run(command, ["licenses", "list", "--json"], {
+      cwd: process.cwd(),
+      shell: process.platform === "win32",
+    }),
+  );
 }
 
 function main() {

@@ -26,6 +26,9 @@ run_linux_startup_network_smoke() {
   bwrap \
     --unshare-net \
     --dev-bind / / \
+    --unsetenv WAYLAND_DISPLAY \
+    --unsetenv WAYLAND_SOCKET \
+    --setenv GDK_BACKEND x11 \
     --setenv XDG_CONFIG_HOME "$smoke_root/config" \
     --setenv XDG_DATA_HOME "$smoke_root/data" \
     --setenv XDG_CACHE_HOME "$smoke_root/cache" \

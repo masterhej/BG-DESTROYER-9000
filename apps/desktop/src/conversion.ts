@@ -7,9 +7,12 @@ import type {
 
 export type OutputFormat = EncodeStageV2["format"];
 
-export function hexToRgb(value: string): RgbColor {
+export function hexToRgb(
+  value: string,
+  label = "JPEG background color",
+): RgbColor {
   if (!/^#[0-9a-f]{6}$/i.test(value)) {
-    throw new Error("Choose a valid six-digit JPEG background color.");
+    throw new Error(`Choose a valid six-digit ${label}.`);
   }
   return {
     red: Number.parseInt(value.slice(1, 3), 16),

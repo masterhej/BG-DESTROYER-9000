@@ -1,135 +1,146 @@
 //! Coordinates exclusive preview work with bounded concurrent batch pipelines.
 
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex};
 
 use bg_inference::InferenceCancellation;
 
-/// Serializes preview/thumbnail/estimate work against bounded batch pipelines.
+/// Serializes preview/thumbnail/estimate work against bounded batch pipelines
+/// through one persistent process-wide gate so changing batch IO concurrency
+/// can never bypass an in-flight preview or active batch job.
 pub struct ImageWorkCoordinator {
-    exclusive: Mutex<()>,
-    batch_slots: BatchSlotPool,
+    state: Mutex<CoordinatorState>,
+    waiters: Condvar,
 }
 
-struct BatchSlotPool {
-    available: Mutex<usize>,
-    waiters: Condvar,
-    capacity: usize,
+struct CoordinatorState {
+    preview_active: bool,
+    active_batch_slots: usize,
+    batch_limit: usize,
 }
 
 pub struct PreviewWorkGuard<'a> {
-    _exclusive: MutexGuard<'a, ()>,
-    _batch_slots: Vec<BatchSlotLease<'a>>,
+    coordinator: &'a ImageWorkCoordinator,
 }
 
 pub struct BatchWorkGuard<'a> {
-    _pool: &'a BatchSlotPool,
-    _leased: BatchSlotLease<'a>,
+    coordinator: &'a ImageWorkCoordinator,
 }
 
-struct BatchSlotLease<'a> {
-    pool: &'a BatchSlotPool,
+pub struct BatchConcurrencyGuard<'a> {
+    coordinator: &'a ImageWorkCoordinator,
+    previous_limit: usize,
 }
 
-impl<'a> Drop for BatchSlotLease<'a> {
+impl Drop for PreviewWorkGuard<'_> {
     fn drop(&mut self) {
-        let mut available = self
-            .pool
-            .available
+        let mut guard = self
+            .coordinator
+            .state
             .lock()
-            .expect("batch slot pool lock should not be poisoned");
-        *available += 1;
-        self.pool.waiters.notify_one();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.preview_active = false;
+        self.coordinator.waiters.notify_all();
     }
 }
 
-impl BatchSlotPool {
-    fn new(capacity: usize) -> Self {
-        Self {
-            available: Mutex::new(capacity),
-            waiters: Condvar::new(),
-            capacity,
-        }
-    }
-
-    fn acquire_all<'a>(&'a self) -> Vec<BatchSlotLease<'a>> {
+impl Drop for BatchWorkGuard<'_> {
+    fn drop(&mut self) {
         let mut guard = self
-            .available
+            .coordinator
+            .state
             .lock()
-            .expect("batch slot pool lock should not be poisoned");
-        while *guard != self.capacity {
-            guard = self
-                .waiters
-                .wait(guard)
-                .expect("batch slot pool lock should not be poisoned");
-        }
-        *guard = 0;
-        (0..self.capacity)
-            .map(|_| BatchSlotLease { pool: self })
-            .collect()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.active_batch_slots = guard.active_batch_slots.saturating_sub(1);
+        self.coordinator.waiters.notify_all();
     }
+}
 
-    fn try_acquire<'a>(
-        &'a self,
-        cancellation: &InferenceCancellation,
-    ) -> Result<Option<BatchSlotLease<'a>>, String> {
+impl Drop for BatchConcurrencyGuard<'_> {
+    fn drop(&mut self) {
         let mut guard = self
-            .available
+            .coordinator
+            .state
             .lock()
-            .map_err(|_| "the image worker is unavailable after an internal failure".to_owned())?;
-        loop {
-            if cancellation.is_cancelled() {
-                return Ok(None);
-            }
-            if *guard > 0 {
-                *guard -= 1;
-                return Ok(Some(BatchSlotLease { pool: self }));
-            }
-            guard = self
-                .waiters
-                .wait_timeout(guard, std::time::Duration::from_millis(5))
-                .expect("batch slot pool lock should not be poisoned")
-                .0;
-        }
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.batch_limit = self.previous_limit;
+        self.coordinator.waiters.notify_all();
     }
 }
 
 impl ImageWorkCoordinator {
     pub fn with_io_concurrency(io_concurrency: usize) -> Self {
-        let io_concurrency = io_concurrency.clamp(1, 4);
         Self {
-            exclusive: Mutex::new(()),
-            batch_slots: BatchSlotPool::new(io_concurrency),
+            state: Mutex::new(CoordinatorState {
+                preview_active: false,
+                active_batch_slots: 0,
+                batch_limit: io_concurrency.clamp(1, 4),
+            }),
+            waiters: Condvar::new(),
         }
     }
 
-    pub fn lock_for_preview(&self) -> Result<PreviewWorkGuard<'_>, String> {
-        let exclusive = self
-            .exclusive
+    pub fn set_batch_io_concurrency(
+        &self,
+        io_concurrency: usize,
+    ) -> Result<BatchConcurrencyGuard<'_>, String> {
+        let mut guard = self
+            .state
             .lock()
             .map_err(|_| "the image worker is unavailable after an internal failure".to_owned())?;
-        let batch_slots = self.batch_slots.acquire_all();
-        Ok(PreviewWorkGuard {
-            _exclusive: exclusive,
-            _batch_slots: batch_slots,
+        let previous_limit = guard.batch_limit;
+        guard.batch_limit = io_concurrency.clamp(1, 4);
+        self.waiters.notify_all();
+        Ok(BatchConcurrencyGuard {
+            coordinator: self,
+            previous_limit,
         })
+    }
+
+    pub fn lock_for_preview(&self) -> Result<PreviewWorkGuard<'_>, String> {
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| "the image worker is unavailable after an internal failure".to_owned())?;
+        while guard.preview_active || guard.active_batch_slots > 0 {
+            guard = self.waiters.wait(guard).map_err(|_| {
+                "the image worker is unavailable after an internal failure".to_owned()
+            })?;
+        }
+        guard.preview_active = true;
+        Ok(PreviewWorkGuard { coordinator: self })
     }
 
     pub fn acquire_batch_slot(
         &self,
         cancellation: &InferenceCancellation,
     ) -> Result<Option<BatchWorkGuard<'_>>, String> {
-        Ok(self
-            .batch_slots
-            .try_acquire(cancellation)?
-            .map(|_leased| BatchWorkGuard {
-                _pool: &self.batch_slots,
-                _leased,
-            }))
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| "the image worker is unavailable after an internal failure".to_owned())?;
+        loop {
+            if cancellation.is_cancelled() {
+                return Ok(None);
+            }
+            if !guard.preview_active && guard.active_batch_slots < guard.batch_limit {
+                guard.active_batch_slots += 1;
+                return Ok(Some(BatchWorkGuard { coordinator: self }));
+            }
+            let (next, _) = self
+                .waiters
+                .wait_timeout(guard, std::time::Duration::from_millis(5))
+                .map_err(|_| {
+                    "the image worker is unavailable after an internal failure".to_owned()
+                })?;
+            guard = next;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, mpsc};
+
     use super::*;
 
     #[test]
@@ -146,5 +157,33 @@ mod tests {
         drop(first);
         drop(second);
         coordinator.lock_for_preview().expect("preview acquired");
+    }
+
+    #[test]
+    fn concurrency_update_still_respects_an_active_preview() {
+        let coordinator = Arc::new(ImageWorkCoordinator::with_io_concurrency(1));
+        let preview = coordinator.lock_for_preview().expect("hold preview");
+        let _concurrency = coordinator
+            .set_batch_io_concurrency(2)
+            .expect("raise batch limit");
+        let (tx, rx) = mpsc::channel();
+        let worker_coordinator = Arc::clone(&coordinator);
+        let handle = std::thread::spawn(move || {
+            let slot = worker_coordinator
+                .acquire_batch_slot(&InferenceCancellation::default())
+                .expect("acquire slot")
+                .expect("not cancelled");
+            tx.send(()).expect("notify acquired");
+            drop(slot);
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(25))
+                .is_err(),
+            "batch slot must wait until the active preview finishes"
+        );
+        drop(preview);
+        rx.recv_timeout(std::time::Duration::from_secs(1))
+            .expect("batch slot should acquire once preview releases");
+        handle.join().expect("join worker");
     }
 }

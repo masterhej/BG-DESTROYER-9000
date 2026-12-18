@@ -2,6 +2,13 @@
   "name": "bg-destroyer-9000",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "author": "ALEKSANDR ORESHKIN and CYBER FRACTURE (https://cyberfracture.com)",
+  "homepage": "https://cyberfracture.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/masterhej/BG-DESTROYER-9000.git"
+  },
   "packageManager": "pnpm@11.20.0",
   "scripts": {
     "dev": "pnpm --dir apps/desktop tauri dev",

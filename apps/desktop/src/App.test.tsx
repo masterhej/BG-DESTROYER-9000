@@ -2086,4 +2086,218 @@ describe("App removal-engine contract", () => {
     expect(styles).not.toContain(".controls-open .settings-column");
     expect(styles).toContain(".queue-list {\n  max-height: none;");
   });
+
+  it("supports Format / Resize mode without background removal or model preparation", async () => {
+    let tree = await loadCatalog();
+
+    const addImages = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element) === " Add images",
+    );
+    (addImages.props.onClick as () => void)();
+    await settleAsyncWork();
+    tree = renderApp();
+    hooks.runEffects();
+
+    const summaryBeforeRun = findElement(
+      tree,
+      (element) =>
+        element.type === "section" &&
+        String(element.props.className).includes("batch-summary"),
+    );
+    expect(textContent(summaryBeforeRun)).toContain("Ready");
+    expect(textContent(summaryBeforeRun)).not.toContain("Complete");
+
+    const formatResizeButton = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        textContent(element).includes("FORMAT / RESIZE"),
+    );
+    (formatResizeButton.props.onClick as () => void)();
+    tree = renderApp();
+
+    const processButton = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        String(element.props.className).includes("launch-button"),
+    );
+    expect(textContent(processButton)).toContain("PROCESS IMAGES");
+
+    (processButton.props.onClick as () => void)();
+    await settleAsyncWork();
+    tree = renderApp();
+
+    expect(tauri.invoke).not.toHaveBeenCalledWith(
+      "ensure_model_ready",
+      expect.anything(),
+    );
+    expect(tauri.invoke).toHaveBeenCalledWith(
+      "process_batch",
+      expect.objectContaining({
+        pipeline: expect.objectContaining({
+          schemaVersion: 2,
+          operations: expect.objectContaining({
+            backgroundRemoval: null,
+          }),
+        }),
+      }),
+    );
+
+    const summaryAfterRun = findElement(
+      tree,
+      (element) =>
+        element.type === "section" &&
+        String(element.props.className).includes("batch-summary"),
+    );
+    expect(textContent(summaryAfterRun)).toContain("Complete");
+  });
+
+  it("opens the System drawer exclusively and exposes throughput, watch folders, and updates", async () => {
+    let tree = await loadCatalog();
+
+    const systemButton = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        element.props["aria-controls"] === "system-controls",
+    );
+    expect(systemButton.props["aria-expanded"]).toBe(false);
+
+    (systemButton.props.onClick as () => void)();
+    tree = renderApp();
+
+    const drawer = findElement(
+      tree,
+      (element) =>
+        element.type === "section" && element.props.id === "system-controls",
+    );
+    expect(drawer.props.hidden).toBe(false);
+    const drawerText = textContent(drawer);
+    expect(drawerText).toContain("Batch throughput");
+    expect(drawerText).toContain("Watch folders");
+    expect(drawerText).toContain("Open with");
+    expect(drawerText).toContain("MIT License");
+    expect(drawerText).toContain("ALEKSANDR ORESHKIN");
+    expect(drawerText).toContain("CYBER FRACTURE");
+
+    const historyButton = findElement(
+      tree,
+      (element) =>
+        element.type === "button" &&
+        element.props["aria-controls"] === "history-controls",
+    );
+    (historyButton.props.onClick as () => void)();
+    tree = renderApp();
+
+    const closedSystem = findElement(
+      tree,
+      (element) =>
+        element.type === "section" && element.props.id === "system-controls",
+    );
+    const openHistory = findElement(
+      tree,
+      (element) =>
+        element.type === "section" && element.props.id === "history-controls",
+    );
+    expect(closedSystem.props.hidden).toBe(true);
+    expect(openHistory.props.hidden).toBe(false);
+  });
+
+  it("deduplicates already-queued paths when adding the same image again", async () => {
+    let tree = await loadCatalog();
+
+    const addImages = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element) === " Add images",
+    );
+    (addImages.props.onClick as () => void)();
+    await settleAsyncWork();
+    tree = renderApp();
+    hooks.runEffects();
+
+    const addMore = findElement(
+      tree,
+      (element) =>
+        element.type === "button" && textContent(element) === " Add images",
+    );
+    (addMore.props.onClick as () => void)();
+    await settleAsyncWork();
+    tree = renderApp();
+
+    const rows = allElements(tree).filter(
+      (element) =>
+        element.type === "article" &&
+        String(element.props.className).includes("queue-item"),
+    );
+    expect(rows).toHaveLength(1);
+    expect(textContent(tree)).not.toContain("Added 1 image to the queue.");
+  });
+
+  it("dispatches Ctrl+Enter against the latest queue instead of a stale closure", async () => {
+    const keydownListeners: Array<(event: KeyboardEvent) => void> = [];
+    const originalAdd = globalThis.addEventListener;
+    const originalRemove = globalThis.removeEventListener;
+    globalThis.addEventListener = ((
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+    ) => {
+      if (type === "keydown" && typeof listener === "function") {
+        keydownListeners.push(listener as (event: KeyboardEvent) => void);
+      }
+    }) as typeof globalThis.addEventListener;
+    globalThis.removeEventListener = ((
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+    ) => {
+      if (type !== "keydown" || typeof listener !== "function") return;
+      const idx = keydownListeners.indexOf(
+        listener as (event: KeyboardEvent) => void,
+      );
+      if (idx >= 0) keydownListeners.splice(idx, 1);
+    }) as typeof globalThis.removeEventListener;
+
+    try {
+      let tree = await loadCatalog();
+
+      const addImages = findElement(
+        tree,
+        (element) =>
+          element.type === "button" && textContent(element) === " Add images",
+      );
+      (addImages.props.onClick as () => void)();
+      await settleAsyncWork();
+      tree = renderApp();
+      hooks.runEffects();
+
+      expect(keydownListeners.length).toBeGreaterThan(0);
+      const preventDefault = vi.fn();
+      keydownListeners[keydownListeners.length - 1]({
+        key: "Enter",
+        ctrlKey: true,
+        metaKey: false,
+        target: null,
+        preventDefault,
+      } as unknown as KeyboardEvent);
+      await settleAsyncWork();
+
+      expect(preventDefault).toHaveBeenCalled();
+      expect(tauri.invoke).toHaveBeenCalledWith(
+        "process_batch",
+        expect.objectContaining({
+          requests: [
+            expect.objectContaining({
+              inputPath: "/inputs/sample.png",
+            }),
+          ],
+        }),
+      );
+    } finally {
+      globalThis.addEventListener = originalAdd;
+      globalThis.removeEventListener = originalRemove;
+    }
+  });
 });

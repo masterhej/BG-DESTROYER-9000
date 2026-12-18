@@ -47,7 +47,11 @@ mount_point="$(printf '%s' "$attach_output" | /usr/bin/python3 -c '
 import plistlib
 import sys
 
-payload = plistlib.load(sys.stdin.buffer)
+raw = sys.stdin.buffer.read()
+xml_start = raw.find(b"<?xml")
+if xml_start > 0:
+    raw = raw[xml_start:]
+payload = plistlib.loads(raw)
 for entry in payload.get("system-entities", []):
     mount_point = entry.get("mount-point")
     if mount_point:

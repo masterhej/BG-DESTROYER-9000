@@ -1,21 +1,24 @@
 # BG Destroyer 9000
 
-A private, open-source desktop application for removing image backgrounds one at a time or in batches. It is configured to build native packages for Windows, macOS, and Linux; the interface is rendered in the operating system webview through Tauri. Linux artifacts have been built locally, and the current AppImage passed a direct launch/window/no-socket diagnostic. That check is not an installed-package smoke: Debian/RPM install/uninstall, clean-distribution portability, processing/cancellation, and transient packet tracing remain open, while Windows and macOS release packages remain gated on their native CI hosts.
+A private, open-source desktop application for removing image backgrounds, converting formats, and resizing images one at a time or in batches. It builds native packages for Linux x64 (`.AppImage`, `.deb`, `.rpm`), macOS Apple Silicon (`.dmg`), and Windows x64 (NSIS `.exe`, WiX `.msi`), with an operating-system webview interface through Tauri. Unsigned/ad-hoc-signed native packages for Linux x64, macOS Apple Silicon (`aarch64-apple-darwin`), and Windows x64 (`x86_64-pc-windows-msvc`) have passed native hardware packaged-smoke checks (offline startup with zero network sockets, pinned golden-fixture processing, model SHA-256 verification, and inference cancellation). Release code signing/notarization, Debian/RPM install-uninstall checks, offline-WebView2 Windows installers, and legacy Intel macOS (`x86_64-apple-darwin`) packages remain open before calling a release stable.
 
 The application performs inference locally. Images are never uploaded, no account is required, and there is no telemetry.
 
 ## What works
 
-- Drag-and-drop, multi-file picker, and recursive folder import
+- Drag-and-drop, multi-file picker, recursive folder import, local watch folders, and OS "Open with" integration
 - PNG, JPEG, WebP, BMP, and TIFF input
-- Deduplicated batch queue with progress, retry, removal, and cancellation between images
-- Optional background removal, local conversion-only, and aspect-aware resize (`fit`, center-cropped `fill`, or exact `stretch`) through one Rust pipeline
+- Deduplicated batch queue with pause/resume, cancellation between images, bulk retry, completed-item cleanup, and bounded parallel I/O throughput modes
+- Dedicated Target Type selector: **Photo / Product** (AI removal), **Graphics & Text** (model-free border-unmix removal), and **Format / Resize** (zero-model local format conversion, saved backgrounds, and aspect-aware `fit` / `fill` / `stretch` resize) through one Rust pipeline
 - PNG, JPEG, lossless WebP, BMP, and TIFF output beside each original or in one selected directory
-- Explicit PNG effort, JPEG quality and solid matte, metadata stripping, exact on-request sample-size calculation, and atomic writes
+- Explicit PNG effort, JPEG quality and solid matte, saved transparent/solid/blurred backgrounds, metadata stripping, exact on-request sample-size calculation, and atomic writes
 - Literal prefix/suffix plus optional queue-order numbering, Rust-planned filename previews, explicit Rename/Skip/Replace behavior, lowercase-plus-NFC collision checks for UTF-8 names, native-exact handling for non-UTF-8 names, and active-batch output reservations
+- Side-by-side / split / single-frame result inspector with `1`/`2`/`3` view switches, `+`/`-`/`0` and `Ctrl/Cmd+Wheel` zoom, and `Space` original peek
+- Opt-in local workflow history with bounded ledger, JSON export, and strict path/model revalidation on exact re-run
+- Dedicated **System** drawer for watch folders (with quarantine reset), batch throughput, OS integration, and manual signed update checks
 - Completed per-item output dimensions/bytes and exact completed-batch byte summaries
 - A catalog-driven removal-engine selector: U²-Net Portable for photo subjects and a built-in Graphics & Text method for high-contrast marks on smooth backgrounds
-- A 0–100 removal-strength control; 50 preserves the current AI mask exactly, lower values retain more uncertain foreground, and higher values remove more
+- A 0–100 removal-strength control with one-click 50% reset; 50 preserves the current AI mask exactly, lower values retain more uncertain foreground, and higher values remove more
 - First-use model download with pinned revision, byte size, and SHA-256 verification
 - EXIF orientation, RGB preprocessing, CPU ONNX Runtime inference, contract-selected alpha postprocessing/resize, and source-bounded cutout alpha before any explicitly selected JPEG flattening
 - Native build configuration for Linux x64, Windows x64, macOS arm64, and legacy macOS x64
@@ -155,4 +158,8 @@ The rejected Lite Matting candidate's locked export workflow is documented in [t
 
 ## License
 
-Application source is MIT licensed. Third-party libraries and model artifacts retain their own licenses.
+Application source is licensed under the [MIT License](LICENSE).
+
+Copyright (c) 2026 **ALEKSANDR ORESHKIN** and **CYBER FRACTURE** ([cyberfracture.com](https://cyberfracture.com)).
+
+Third-party libraries and model artifacts retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

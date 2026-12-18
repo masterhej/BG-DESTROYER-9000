@@ -36,7 +36,7 @@ pub(crate) struct WatchCandidateReady {
     pub(crate) size_bytes: u64,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WatchFolderStatus {
     pub(crate) paused: bool,
@@ -127,6 +127,7 @@ enum WatchCommand {
     Rescan,
     RegisterRecentOutput { path: PathBuf },
     ReportFailure { path: PathBuf, reason: String },
+    ClearQuarantine,
     UpdateOutputGuard { guard: WatchOutputGuard },
 }
 
@@ -146,6 +147,7 @@ struct WatchRuntime {
     pending: HashMap<PathBuf, PendingFile>,
     emitted: HashSet<PathBuf>,
     last_error: Option<String>,
+    last_emitted_status: Option<WatchFolderStatus>,
 }
 
 pub(crate) struct WatchService {
@@ -168,6 +170,7 @@ impl WatchService {
             pending: HashMap::new(),
             emitted: HashSet::new(),
             last_error: None,
+            last_emitted_status: None,
         }));
         let (command_tx, command_rx) = mpsc::channel();
         let worker_runtime = Arc::clone(&runtime);
@@ -225,6 +228,16 @@ impl WatchService {
             .map_err(|_| "watch folders worker is unavailable".to_owned())
     }
 
+    pub(crate) fn clear_quarantine(&self) -> Result<WatchFoldersDocument, String> {
+        let mut document = self.load_document()?;
+        document.quarantined.clear();
+        save_watch_folders_to(&self.config_directory, &document)?;
+        self.command_tx
+            .send(WatchCommand::ClearQuarantine)
+            .map_err(|_| "watch folders worker is unavailable".to_owned())?;
+        Ok(document)
+    }
+
     pub(crate) fn rescan(&self) -> Result<(), String> {
         self.command_tx
             .send(WatchCommand::Rescan)
@@ -268,7 +281,7 @@ fn watch_worker(
                     runtime.last_error = None;
                 }
                 rebuild_watchers(&app, &runtime, &mut watcher, &mut notify_paths);
-                emit_status_from_runtime(&app, &runtime);
+                emit_status_from_runtime(&app, &runtime, true);
                 perform_startup_scans(&app, &runtime);
             }
             Ok(WatchCommand::Rescan) => {
@@ -292,11 +305,23 @@ fn watch_worker(
                         *entry
                     };
                     if count >= WATCH_FAILURE_QUARANTINE_THRESHOLD {
-                        runtime.document.quarantined.push(QuarantinedPath {
-                            path: path.clone(),
-                            reason: reason.clone(),
-                            failure_count: count,
-                        });
+                        if let Some(existing) = runtime
+                            .document
+                            .quarantined
+                            .iter_mut()
+                            .find(|entry| entry.path == path)
+                        {
+                            existing.reason = reason.clone();
+                            existing.failure_count = count;
+                        } else if runtime.document.quarantined.len()
+                            < crate::watch_config::MAX_QUARANTINED_PATHS
+                        {
+                            runtime.document.quarantined.push(QuarantinedPath {
+                                path: path.clone(),
+                                reason: reason.clone(),
+                                failure_count: count,
+                            });
+                        }
                         quarantined_event = Some((
                             path.clone(),
                             reason.clone(),
@@ -317,7 +342,15 @@ fn watch_worker(
                         },
                     );
                 }
-                emit_status_from_runtime(&app, &runtime);
+                emit_status_from_runtime(&app, &runtime, true);
+            }
+            Ok(WatchCommand::ClearQuarantine) => {
+                if let Ok(mut runtime) = runtime.lock() {
+                    runtime.document.quarantined.clear();
+                    runtime.failure_counts.clear();
+                    runtime.emitted.clear();
+                }
+                emit_status_from_runtime(&app, &runtime, true);
             }
             Ok(WatchCommand::UpdateOutputGuard { guard }) => {
                 if let Ok(mut runtime) = runtime.lock() {
@@ -364,24 +397,23 @@ fn rebuild_watchers(
             let Ok(event) = event else {
                 return;
             };
-            let Some(path) = event.paths.into_iter().next() else {
-                return;
-            };
-            let root_id = callback_paths.iter().find_map(|(id, root, recursive)| {
-                if path.starts_with(root) {
-                    if *recursive || path.parent() == Some(root.as_path()) {
-                        Some(id.clone())
+            for path in event.paths {
+                let root_id = callback_paths.iter().find_map(|(id, root, recursive)| {
+                    if path.starts_with(root) {
+                        if *recursive || path.parent() == Some(root.as_path()) {
+                            Some(id.clone())
+                        } else {
+                            None
+                        }
                     } else {
                         None
                     }
-                } else {
-                    None
-                }
-            });
-            let Some(root_id) = root_id else {
-                return;
-            };
-            note_path(&app_for_callback, &runtime_for_callback, root_id, path);
+                });
+                let Some(root_id) = root_id else {
+                    continue;
+                };
+                note_path(&app_for_callback, &runtime_for_callback, root_id, path);
+            }
         },
         notify::Config::default(),
     );
@@ -389,7 +421,7 @@ fn rebuild_watchers(
         if let Ok(mut runtime) = runtime.lock() {
             runtime.last_error = Some("could not create filesystem watcher".to_owned());
         }
-        emit_status_from_runtime(app, runtime);
+        emit_status_from_runtime(app, runtime, true);
         return;
     };
     for (_, root, recursive) in notify_paths.iter() {
@@ -507,7 +539,7 @@ fn process_pending(app: &AppHandle, runtime: &Arc<Mutex<WatchRuntime>>) {
             let _ = app.emit(WATCH_CANDIDATE_EVENT, candidate);
         }
     }
-    emit_status_from_runtime(app, runtime);
+    emit_status_from_runtime(app, runtime, false);
 }
 
 fn evaluate_candidate(
@@ -585,21 +617,28 @@ fn prune_recent_outputs(runtime: &Arc<Mutex<WatchRuntime>>) {
     }
 }
 
-fn emit_status_from_runtime(app: &AppHandle, runtime: &Arc<Mutex<WatchRuntime>>) {
-    let Ok(runtime) = runtime.lock() else {
-        return;
-    };
-    let status = WatchFolderStatus {
-        paused: runtime.document.paused,
-        auto_process: runtime.document.auto_process,
-        active_roots: runtime
-            .document
-            .roots
-            .iter()
-            .filter(|root| root.enabled)
-            .count(),
-        quarantined_count: runtime.document.quarantined.len(),
-        last_error: runtime.last_error.clone(),
+fn emit_status_from_runtime(app: &AppHandle, runtime: &Arc<Mutex<WatchRuntime>>, force: bool) {
+    let status = {
+        let Ok(mut runtime) = runtime.lock() else {
+            return;
+        };
+        let status = WatchFolderStatus {
+            paused: runtime.document.paused,
+            auto_process: runtime.document.auto_process,
+            active_roots: runtime
+                .document
+                .roots
+                .iter()
+                .filter(|root| root.enabled)
+                .count(),
+            quarantined_count: runtime.document.quarantined.len(),
+            last_error: runtime.last_error.clone(),
+        };
+        if !force && runtime.last_emitted_status.as_ref() == Some(&status) {
+            return;
+        }
+        runtime.last_emitted_status = Some(status.clone());
+        status
     };
     let _ = app.emit(WATCH_STATUS_EVENT, status);
 }

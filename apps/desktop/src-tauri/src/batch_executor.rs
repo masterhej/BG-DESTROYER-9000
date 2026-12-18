@@ -1,6 +1,6 @@
 //! Ordered batch execution with bounded IO parallelism.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -52,7 +52,12 @@ pub struct BatchRunContext<'a> {
 }
 
 pub fn run_batch(ctx: BatchRunContext<'_>) -> Result<BatchSummary, String> {
-    if ctx.io_concurrency <= 1 {
+    let can_parallelize = ctx.io_concurrency > 1
+        && !matches!(
+            batch_parallelism_class(ctx.pipeline),
+            BatchParallelismClass::InferenceBound
+        );
+    if !can_parallelize {
         run_batch_sequential(ctx)
     } else {
         run_batch_parallel_io(ctx)
@@ -94,142 +99,254 @@ fn run_batch_sequential(ctx: BatchRunContext<'_>) -> Result<BatchSummary, String
 fn run_batch_parallel_io(ctx: BatchRunContext<'_>) -> Result<BatchSummary, String> {
     let mut summary = empty_summary();
     let mut history_results = ctx.record_history.then(Vec::new);
-    let mut work_items = Vec::new();
-    for (index, (request, planned)) in ctx
-        .requests
-        .iter()
-        .zip(ctx.planned_outputs.iter())
-        .enumerate()
-    {
-        if handle_pre_item_cancel(&ctx, index, &mut summary, &mut history_results)? {
-            finalize(&ctx, &mut summary, history_results);
-            return Ok(summary);
-        }
-        if handle_pre_item_pause(&ctx, &mut summary) {
-            finalize(&ctx, &mut summary, history_results);
-            return Ok(summary);
-        }
-        if planned.disposition == PlannedOutputDisposition::Skipped {
-            record_skipped(&ctx, request, &mut summary, &mut history_results);
-            continue;
-        }
-        work_items.push((index, request.clone(), planned.clone()));
-    }
-    if work_items.is_empty() {
-        finalize(&ctx, &mut summary, history_results);
-        return Ok(summary);
-    }
-    let queue = Arc::new(Mutex::new(work_items));
-    let (tx, rx) = mpsc::channel::<(usize, ParallelItemOutcome)>();
     let parallel_engine_id = ctx
         .pipeline
         .operations
         .background_removal
         .as_ref()
         .map(|removal| removal.engine_id.clone());
-    let workers = (0..ctx.io_concurrency)
-        .map(|_| {
-            let queue = Arc::clone(&queue);
-            let tx = tx.clone();
-            let app = ctx.app.clone();
-            let pipeline = ctx.pipeline.clone();
-            let image_work = Arc::clone(&ctx.image_work);
-            let cancellation = Arc::clone(&ctx.cancellation);
-            let pause_requested = Arc::clone(&ctx.pause_requested);
-            let parallel_engine_id = parallel_engine_id.clone();
-            thread::spawn(move || {
-                loop {
-                    if pause_requested.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let next = {
-                        let mut guard = queue
-                            .lock()
-                            .expect("batch work queue lock should not be poisoned");
-                        guard.pop()
-                    };
-                    let Some((index, request, planned)) = next else {
-                        break;
-                    };
-                    let local_remover = parallel_engine_id.as_deref().map(|engine_id| {
-                        if engine_id == GRAPHICS_ENGINE_ID {
-                            BatchRemover::Graphics(GraphicsBackgroundRemover)
-                        } else {
-                            panic!("parallel batch worker received an inference-bound engine");
-                        }
-                    });
-                    let prepared = parallel_engine_id.as_deref().zip(local_remover.as_ref());
-                    let outcome = match process_one(
-                        &app,
-                        prepared,
-                        &request,
-                        &pipeline,
-                        &planned,
-                        image_work.as_ref(),
-                        cancellation.as_ref(),
-                    ) {
-                        Ok(Some(output)) => ParallelItemOutcome::Completed(output),
-                        Ok(None) => ParallelItemOutcome::GateCancelled,
-                        Err(ProcessOneError::Pipeline(bg_pipeline::PipelineError::Cancelled)) => {
-                            ParallelItemOutcome::Cancelled
-                        }
-                        Err(error) => ParallelItemOutcome::Failed(error.to_string()),
-                    };
-                    let _ = tx.send((index, outcome));
+    let app = ctx.app.clone();
+    let pipeline = ctx.pipeline.clone();
+    let image_work = Arc::clone(&ctx.image_work);
+    let cancellation = Arc::clone(&ctx.cancellation);
+
+    let ordered_outcomes = execute_parallel_fifo(
+        ctx.requests,
+        ctx.planned_outputs,
+        ctx.io_concurrency,
+        Arc::clone(&ctx.cancellation),
+        Arc::clone(&ctx.pause_requested),
+        move |request, planned| {
+            let local_remover = match parallel_engine_id.as_deref() {
+                None => None,
+                Some(engine_id) if engine_id == GRAPHICS_ENGINE_ID => {
+                    Some(BatchRemover::Graphics(GraphicsBackgroundRemover))
                 }
-            })
-        })
-        .collect::<Vec<_>>();
-    drop(tx);
-    let mut pending = workers.len();
-    let mut buffer = BTreeMap::<usize, ParallelItemOutcome>::new();
-    let mut next_emit = 0usize;
-    while pending > 0 {
-        let (index, outcome) = rx
-            .recv()
-            .map_err(|_| "batch worker exited before reporting its result".to_owned())?;
-        pending -= 1;
-        buffer.insert(index, outcome);
-        while let Some(outcome) = buffer.remove(&next_emit) {
-            if ctx.planned_outputs[next_emit].disposition == PlannedOutputDisposition::Skipped {
-                next_emit += 1;
-                continue;
+                Some(engine_id) => {
+                    return ParallelItemOutcome::Failed(format!(
+                        "parallel IO worker cannot execute inference-bound engine '{engine_id}'"
+                    ));
+                }
+            };
+            let prepared = parallel_engine_id.as_deref().zip(local_remover.as_ref());
+            match process_one(
+                &app,
+                prepared,
+                request,
+                &pipeline,
+                planned,
+                image_work.as_ref(),
+                cancellation.as_ref(),
+            ) {
+                Ok(Some(output)) => ParallelItemOutcome::Completed(output),
+                Ok(None) => ParallelItemOutcome::GateCancelled,
+                Err(ProcessOneError::Pipeline(bg_pipeline::PipelineError::Cancelled)) => {
+                    ParallelItemOutcome::Cancelled
+                }
+                Err(error) => ParallelItemOutcome::Failed(error.to_string()),
             }
-            let request = &ctx.requests[next_emit];
+        },
+        |index, outcome| {
+            let request = &ctx.requests[index];
             match outcome {
-                ParallelItemOutcome::Completed(output) => {
+                OrderedItemOutcome::Skipped => {
+                    record_skipped(&ctx, request, &mut summary, &mut history_results);
+                }
+                OrderedItemOutcome::Completed(output) => {
                     record_completed(&ctx, request, output, &mut summary, &mut history_results);
                 }
-                ParallelItemOutcome::GateCancelled => {
-                    cancel_remaining(&ctx, next_emit, &mut summary, &mut history_results);
-                    pending = 0;
-                    buffer.clear();
-                    break;
-                }
-                ParallelItemOutcome::Cancelled => {
+                OrderedItemOutcome::Cancelled => {
                     record_cancelled(&ctx, request, &mut summary, &mut history_results);
-                    cancel_remaining(&ctx, next_emit + 1, &mut summary, &mut history_results);
-                    pending = 0;
-                    buffer.clear();
-                    break;
                 }
-                ParallelItemOutcome::Failed(message) => {
+                OrderedItemOutcome::Failed(message) => {
                     record_failed(&ctx, request, message, &mut summary, &mut history_results);
                 }
             }
-            next_emit += 1;
-        }
-    }
-    for worker in workers {
-        let _ = worker.join();
-    }
-    if ctx.pause_requested.load(Ordering::Acquire)
-        && queue.lock().map(|guard| !guard.is_empty()).unwrap_or(false)
-    {
+        },
+    )?;
+
+    if ordered_outcomes.paused {
         summary.paused = true;
     }
     finalize(&ctx, &mut summary, history_results);
     Ok(summary)
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct ParallelScheduleStatus {
+    paused: bool,
+}
+
+enum OrderedItemOutcome {
+    Skipped,
+    Completed(PipelineOutput),
+    Cancelled,
+    Failed(String),
+}
+
+enum ParallelItemOutcome {
+    Completed(PipelineOutput),
+    GateCancelled,
+    Cancelled,
+    Failed(String),
+}
+
+/// Runs non-skipped items in FIFO queue order across `io_concurrency` workers
+/// while emitting terminal outcomes strictly in request index order.
+///
+/// Checking pause and cancellation under the same queue mutex guarantees a
+/// clean prefix of started items: once pause is observed, no later index is
+/// popped, every already-popped item finishes cleanly and emits in order, and
+/// every remaining item stays queued (`paused = true`).
+fn execute_parallel_fifo<F, Emit>(
+    requests: &[ProcessRequest],
+    planned_outputs: &[PlannedOutput],
+    io_concurrency: usize,
+    cancellation: Arc<InferenceCancellation>,
+    pause_requested: Arc<AtomicBool>,
+    worker_fn: F,
+    mut emit: Emit,
+) -> Result<ParallelScheduleStatus, String>
+where
+    F: Fn(&ProcessRequest, &PlannedOutput) -> ParallelItemOutcome + Send + Sync + 'static,
+    Emit: FnMut(usize, OrderedItemOutcome),
+{
+    let worker_fn = Arc::new(worker_fn);
+    let total = requests.len().min(planned_outputs.len());
+    let mut work_items = VecDeque::new();
+    for (index, (request, planned)) in requests
+        .iter()
+        .zip(planned_outputs.iter())
+        .enumerate()
+        .take(total)
+    {
+        if planned.disposition != PlannedOutputDisposition::Skipped {
+            work_items.push_back((index, request.clone(), planned.clone()));
+        }
+    }
+
+    let worker_count = io_concurrency.clamp(1, 4).min(work_items.len());
+    let queue = Arc::new(Mutex::new(work_items));
+    let (tx, rx) = mpsc::channel::<(usize, ParallelItemOutcome)>();
+    let mut workers = Vec::with_capacity(worker_count);
+    for _ in 0..worker_count {
+        let queue = Arc::clone(&queue);
+        let tx = tx.clone();
+        let cancellation = Arc::clone(&cancellation);
+        let pause_requested = Arc::clone(&pause_requested);
+        let worker_fn = Arc::clone(&worker_fn);
+        workers.push(thread::spawn(move || {
+            loop {
+                let next = {
+                    let mut guard = queue
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if cancellation.is_cancelled() || pause_requested.load(Ordering::Acquire) {
+                        break;
+                    }
+                    guard.pop_front()
+                };
+                let Some((index, request, planned)) = next else {
+                    break;
+                };
+                let outcome = worker_fn(&request, &planned);
+                if tx.send((index, outcome)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+    drop(tx);
+
+    let mut buffer = BTreeMap::<usize, ParallelItemOutcome>::new();
+    let mut next_emit = 0usize;
+
+    let advance_skipped = |next_emit: &mut usize,
+                           emit: &mut Emit,
+                           cancellation: &InferenceCancellation,
+                           pause_requested: &AtomicBool| {
+        while *next_emit < total
+            && planned_outputs[*next_emit].disposition == PlannedOutputDisposition::Skipped
+        {
+            if cancellation.is_cancelled() || pause_requested.load(Ordering::Acquire) {
+                break;
+            }
+            emit(*next_emit, OrderedItemOutcome::Skipped);
+            *next_emit += 1;
+        }
+    };
+
+    advance_skipped(&mut next_emit, &mut emit, &cancellation, &pause_requested);
+
+    for (index, outcome) in rx {
+        buffer.insert(index, outcome);
+        while next_emit < total {
+            if planned_outputs[next_emit].disposition == PlannedOutputDisposition::Skipped {
+                if cancellation.is_cancelled() || pause_requested.load(Ordering::Acquire) {
+                    break;
+                }
+                emit(next_emit, OrderedItemOutcome::Skipped);
+                next_emit += 1;
+                continue;
+            }
+            let Some(outcome) = buffer.remove(&next_emit) else {
+                break;
+            };
+            emit(next_emit, map_parallel_outcome(outcome));
+            next_emit += 1;
+        }
+    }
+
+    for worker in workers {
+        let _ = worker.join();
+    }
+
+    // All workers have now exited, so `buffer` contains every remaining outcome
+    // from items that had already been popped before a stop or pause.
+    let mut paused = false;
+    while next_emit < total {
+        if let Some(outcome) = buffer.remove(&next_emit) {
+            emit(next_emit, map_parallel_outcome(outcome));
+            next_emit += 1;
+            continue;
+        }
+        if cancellation.is_cancelled() {
+            emit(next_emit, OrderedItemOutcome::Cancelled);
+            next_emit += 1;
+            continue;
+        }
+        if pause_requested.load(Ordering::Acquire) {
+            paused = true;
+            break;
+        }
+        if planned_outputs[next_emit].disposition == PlannedOutputDisposition::Skipped {
+            emit(next_emit, OrderedItemOutcome::Skipped);
+            next_emit += 1;
+            continue;
+        }
+        return Err(format!(
+            "batch worker exited before reporting result for queue item {next_emit}"
+        ));
+    }
+
+    // Drain any out-of-order completed/failed outcomes that finished while an
+    // earlier item was paused/cancelled (for instance if two workers raced
+    // around a cancellation boundary), so persisted files are never dropped.
+    for (index, outcome) in buffer {
+        emit(index, map_parallel_outcome(outcome));
+    }
+
+    Ok(ParallelScheduleStatus { paused })
+}
+
+fn map_parallel_outcome(outcome: ParallelItemOutcome) -> OrderedItemOutcome {
+    match outcome {
+        ParallelItemOutcome::Completed(output) => OrderedItemOutcome::Completed(output),
+        ParallelItemOutcome::GateCancelled | ParallelItemOutcome::Cancelled => {
+            OrderedItemOutcome::Cancelled
+        }
+        ParallelItemOutcome::Failed(message) => OrderedItemOutcome::Failed(message),
+    }
 }
 
 fn dispatch_item(
@@ -267,13 +384,6 @@ fn dispatch_item(
             Ok(())
         }
     }
-}
-
-enum ParallelItemOutcome {
-    Completed(PipelineOutput),
-    GateCancelled,
-    Cancelled,
-    Failed(String),
 }
 
 fn empty_summary() -> BatchSummary {
@@ -470,9 +580,58 @@ fn cancel_remaining(
 
 #[cfg(test)]
 mod tests {
-    use bg_core::DEFAULT_ENGINE_ID;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicUsize;
+
+    use bg_core::{CollisionPolicy, DEFAULT_ENGINE_ID, OutputLocation};
+    use bg_pipeline::plan_batch_outputs;
+    use tempfile::tempdir;
+    use uuid::Uuid;
 
     use super::*;
+
+    fn fixture_batch(
+        count: usize,
+        skip_indices: &[usize],
+    ) -> (tempfile::TempDir, Vec<ProcessRequest>, Vec<PlannedOutput>) {
+        let directory = tempdir().expect("tempdir");
+        let output_dir = directory.path().join("out");
+        fs::create_dir_all(&output_dir).expect("create output dir");
+        let mut requests = Vec::with_capacity(count);
+        for index in 0..count {
+            let input_path = directory.path().join(format!("item_{index}.png"));
+            fs::write(&input_path, b"fixture").expect("write fixture");
+            if skip_indices.contains(&index) {
+                fs::write(
+                    output_dir.join(format!("item_{index}_no_bg.png")),
+                    b"exists",
+                )
+                .expect("write existing output");
+            }
+            requests.push(ProcessRequest {
+                id: Uuid::new_v4(),
+                input_path,
+            });
+        }
+        let mut pipeline = ImagePipeline::default();
+        pipeline.operations.background_removal = None;
+        pipeline.persistence.location = OutputLocation::Directory { path: output_dir };
+        pipeline.persistence.collision = CollisionPolicy::Skip;
+        let planned = plan_batch_outputs(&requests, &pipeline).expect("plan batch");
+        (directory, requests, planned)
+    }
+
+    fn fake_output(path: PathBuf) -> PipelineOutput {
+        PipelineOutput {
+            path,
+            input_bytes: 10,
+            output_bytes: 8,
+            width: 4,
+            height: 4,
+            elapsed_ms: 5,
+        }
+    }
 
     #[test]
     fn classifies_pipeline_parallelism() {
@@ -502,5 +661,140 @@ mod tests {
             batch_parallelism_class(&pipeline),
             BatchParallelismClass::InferenceBound
         );
+    }
+
+    #[test]
+    fn parallel_fifo_processes_every_item_and_preserves_order_across_skips_and_failures() {
+        let (_dir, requests, planned) = fixture_batch(6, &[0, 3]);
+        let cancellation = Arc::new(InferenceCancellation::default());
+        let pause_requested = Arc::new(AtomicBool::new(false));
+        let mut emitted = Vec::new();
+
+        let status = execute_parallel_fifo(
+            &requests,
+            &planned,
+            2,
+            cancellation,
+            pause_requested,
+            |request, planned| {
+                if request
+                    .input_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    == Some("item_2.png")
+                {
+                    ParallelItemOutcome::Failed("corrupt fixture".to_owned())
+                } else {
+                    ParallelItemOutcome::Completed(fake_output(planned.output_path.clone()))
+                }
+            },
+            |index, outcome| {
+                let tag = match outcome {
+                    OrderedItemOutcome::Skipped => "skipped",
+                    OrderedItemOutcome::Completed(_) => "completed",
+                    OrderedItemOutcome::Failed(_) => "failed",
+                    OrderedItemOutcome::Cancelled => "cancelled",
+                };
+                emitted.push((index, tag));
+            },
+        )
+        .expect("parallel fifo");
+
+        assert!(!status.paused);
+        assert_eq!(
+            emitted,
+            vec![
+                (0, "skipped"),
+                (1, "completed"),
+                (2, "failed"),
+                (3, "skipped"),
+                (4, "completed"),
+                (5, "completed"),
+            ]
+        );
+    }
+
+    #[test]
+    fn parallel_fifo_pauses_cleanly_without_dropping_in_flight_work_or_erroring() {
+        let (_dir, requests, planned) = fixture_batch(5, &[]);
+        let cancellation = Arc::new(InferenceCancellation::default());
+        let pause_requested = Arc::new(AtomicBool::new(false));
+        let pause_flag = Arc::clone(&pause_requested);
+        let started = Arc::new(AtomicUsize::new(0));
+        let started_counter = Arc::clone(&started);
+        let mut emitted = Vec::new();
+
+        let status = execute_parallel_fifo(
+            &requests,
+            &planned,
+            2,
+            cancellation,
+            pause_requested,
+            move |_request, planned| {
+                if started_counter.fetch_add(1, Ordering::AcqRel) == 0 {
+                    pause_flag.store(true, Ordering::Release);
+                }
+                thread::sleep(std::time::Duration::from_millis(15));
+                ParallelItemOutcome::Completed(fake_output(planned.output_path.clone()))
+            },
+            |index, outcome| {
+                if matches!(outcome, OrderedItemOutcome::Completed(_)) {
+                    emitted.push(index);
+                }
+            },
+        )
+        .expect("pause should succeed cleanly");
+
+        assert!(status.paused);
+        assert!(!emitted.is_empty());
+        assert!(emitted.len() < requests.len());
+        let expected: Vec<usize> = (0..emitted.len()).collect();
+        assert_eq!(emitted, expected);
+    }
+
+    #[test]
+    fn parallel_fifo_cancellation_preserves_completed_and_cancels_unstarted_items() {
+        let (_dir, requests, planned) = fixture_batch(5, &[4]);
+        let cancellation = Arc::new(InferenceCancellation::default());
+        let cancel_flag = Arc::clone(&cancellation);
+        let pause_requested = Arc::new(AtomicBool::new(false));
+        let mut emitted = Vec::new();
+
+        let status = execute_parallel_fifo(
+            &requests,
+            &planned,
+            2,
+            cancellation,
+            pause_requested,
+            move |request, planned| {
+                if request
+                    .input_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    == Some("item_0.png")
+                {
+                    let _ = cancel_flag.request_cancel();
+                    ParallelItemOutcome::Completed(fake_output(planned.output_path.clone()))
+                } else {
+                    thread::sleep(std::time::Duration::from_millis(15));
+                    ParallelItemOutcome::Cancelled
+                }
+            },
+            |index, outcome| {
+                let tag = match outcome {
+                    OrderedItemOutcome::Skipped => "skipped",
+                    OrderedItemOutcome::Completed(_) => "completed",
+                    OrderedItemOutcome::Failed(_) => "failed",
+                    OrderedItemOutcome::Cancelled => "cancelled",
+                };
+                emitted.push((index, tag));
+            },
+        )
+        .expect("cancellation should succeed");
+
+        assert!(!status.paused);
+        assert_eq!(emitted.len(), 5);
+        assert_eq!(emitted[0], (0, "completed"));
+        assert!(emitted.iter().skip(1).all(|(_, tag)| *tag == "cancelled"));
     }
 }

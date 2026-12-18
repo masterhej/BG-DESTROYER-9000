@@ -9,7 +9,7 @@ Usage:
     python3 scripts/sign-update-manifest.py releases/update-manifest.json
 
 For local development only, RFC 8032 test vector 1 may be used:
-  export UPDATE_SIGNING_PRIVATE_KEY_HEX=9d61b19defd5a60ba844af492ec2cc44844992f0d88e3ead2aee05458d352215
+  export UPDATE_SIGNING_PRIVATE_KEY_HEX=9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60
 """
 
 from __future__ import annotations

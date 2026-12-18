@@ -9,6 +9,7 @@ use tempfile::NamedTempFile;
 
 pub(crate) const PROCESS_WITH_FLAG: &str = "--process-with";
 pub(crate) const MANIFEST_FILE_NAME: &str = "context-actions-v1.json";
+#[cfg(target_os = "linux")]
 const DESKTOP_ENTRY_NAME: &str = "bg-destroyer-9000-process-with.desktop";
 #[cfg(target_os = "windows")]
 const WINDOWS_APPLICATION_KEY: &str = "bg-destroyer-9000.exe";
@@ -66,6 +67,12 @@ where
             continue;
         }
         let path = PathBuf::from(&arg);
+        if path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            continue;
+        }
         if path.is_absolute() && is_supported_launch_path(&path) {
             paths.push(path);
             continue;
@@ -236,7 +243,11 @@ fn linux_applications_dir() -> Result<PathBuf, String> {
 #[cfg(target_os = "linux")]
 fn install_linux(executable: &Path) -> Result<ContextActionManifest, String> {
     let desktop_entry = linux_applications_dir()?.join(DESKTOP_ENTRY_NAME);
-    let exec_line = format!("{} {} %F", shell_quote(executable), PROCESS_WITH_FLAG);
+    let exec_line = format!(
+        "{} {} %F",
+        desktop_entry_quote(executable),
+        PROCESS_WITH_FLAG
+    );
     let desktop_contents = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
@@ -244,13 +255,12 @@ fn install_linux(executable: &Path) -> Result<ContextActionManifest, String> {
          GenericName=Process image with BG Destroyer 9000\n\
          Comment=Remove backgrounds locally with BG Destroyer 9000\n\
          Exec={exec_line}\n\
-         Icon={icon}\n\
+         Icon=bg-destroyer-desktop\n\
          Terminal=false\n\
          Categories=Graphics;\n\
          MimeType=image/png;image/jpeg;image/webp;image/bmp;image/tiff;\n\
          StartupNotify=true\n\
-         NoDisplay=false\n",
-        icon = shell_quote(executable)
+         NoDisplay=false\n"
     );
     fs::create_dir_all(
         desktop_entry
@@ -319,7 +329,7 @@ fn install_windows(executable: &Path) -> Result<ContextActionManifest, String> {
         .map_err(|error| format!("could not write Windows shell icon: {error}"))?;
     let command = format!("{} {} \"%1\"", quote_windows(executable), PROCESS_WITH_FLAG);
     shell
-        .1
+        .0
         .create_subkey("command")
         .map_err(|error| format!("could not create Windows command key: {error}"))?
         .0
@@ -429,6 +439,33 @@ fn remove_macos(_manifest: &ContextActionManifest) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn desktop_entry_quote(path: &Path) -> String {
+    let text = path.display().to_string();
+    let needs_quotes = text
+        .chars()
+        .any(|ch| ch.is_whitespace() || matches!(ch, '"' | '\\' | '`' | '$' | '\'' | '%' | ';'));
+    if !needs_quotes {
+        return text;
+    }
+    let mut escaped = String::with_capacity(text.len() + 2);
+    escaped.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' | '`' | '$' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            '\\' => escaped.push_str("\\\\"),
+            '%' => escaped.push_str("%%"),
+            other => escaped.push(other),
+        }
+    }
+    escaped.push('"');
+    escaped
+}
+
+#[cfg(target_os = "macos")]
 fn shell_quote(path: &Path) -> String {
     let text = path.display().to_string();
     if text.contains(' ') || text.contains('\'') {
@@ -461,9 +498,16 @@ mod tests {
 
     #[test]
     fn parse_launch_paths_rejects_parent_directory_traversal() {
+        let directory = tempfile::tempdir().unwrap();
+        let nested = directory.path().join("sub");
+        fs::create_dir_all(&nested).unwrap();
+        let image = directory.path().join("sample.png");
+        fs::write(&image, b"png").unwrap();
+        let traversal = nested.join("..").join("sample.png");
         let paths = parse_launch_paths(vec![
             PROCESS_WITH_FLAG.to_owned(),
             "/tmp/../etc/passwd".to_owned(),
+            traversal.display().to_string(),
         ]);
         assert!(paths.is_empty());
     }

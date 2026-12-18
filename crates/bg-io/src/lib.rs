@@ -680,6 +680,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let input_name = OsString::from_vec(b"ph\x80oto.png".to_vec());
         let input = directory.path().join(input_name);
+        // APFS on macOS rejects non-UTF-8 filenames with EILSEQ; planning still
+        // preserves raw Unix bytes without requiring the input file to exist.
+        #[cfg(not(target_os = "macos"))]
         fs::write(&input, []).unwrap();
 
         let output = plan_output_path_with_extension(&input, None, "_out", "webp", false)

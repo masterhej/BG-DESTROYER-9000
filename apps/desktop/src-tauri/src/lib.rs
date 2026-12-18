@@ -57,6 +57,8 @@ use watch::{WatchOutputGuard, WatchService};
 use watch_config::{WatchFoldersDocument, new_watch_root};
 
 const CONCURRENCY_POLICY_RELATIVE_PATH: &str = "models/benchmarks/concurrency-policy-v1.json";
+const EMBEDDED_CONCURRENCY_POLICY: &str =
+    include_str!("../../../../models/benchmarks/concurrency-policy-v1.json");
 const MODEL_PROGRESS_EVENT: &str = "model-download-progress";
 const LAUNCH_PATHS_EVENT: &str = "launch-paths-ready";
 const THUMBNAIL_MAX_WIDTH: u32 = 160;
@@ -77,6 +79,8 @@ const MAX_PRESET_NAME_CHARS: usize = 48;
 struct Preferences {
     version: u8,
     history_enabled: bool,
+    #[serde(default = "default_true")]
+    removal_enabled: bool,
     engine_id: String,
     strength: u8,
     #[serde(default = "default_user_graphics_background_policy")]
@@ -95,6 +99,12 @@ struct Preferences {
     png_compression: String,
     jpeg_quality: u8,
     jpeg_background: String,
+    #[serde(default = "default_saved_background_mode")]
+    saved_background_mode: String,
+    #[serde(default = "default_saved_background_color")]
+    saved_background_color: String,
+    #[serde(default = "default_blur_radius")]
+    blur_radius: u8,
     #[serde(default = "default_batch_performance_mode")]
     batch_performance_mode: String,
 }
@@ -130,6 +140,7 @@ impl From<LegacyPreferences> for Preferences {
         Self {
             version: 2,
             history_enabled: false,
+            removal_enabled: true,
             engine_id: legacy.engine_id,
             strength: legacy.strength,
             graphics_background_policy: legacy.graphics_background_policy,
@@ -147,6 +158,9 @@ impl From<LegacyPreferences> for Preferences {
             png_compression: legacy.png_compression,
             jpeg_quality: legacy.jpeg_quality,
             jpeg_background: legacy.jpeg_background,
+            saved_background_mode: default_saved_background_mode(),
+            saved_background_color: default_saved_background_color(),
+            blur_radius: default_blur_radius(),
             batch_performance_mode: default_batch_performance_mode(),
         }
     }
@@ -167,6 +181,8 @@ struct UserPreset {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PresetSettings {
+    #[serde(default = "default_true")]
+    removal_enabled: bool,
     engine_id: String,
     strength: u8,
     #[serde(default = "default_user_graphics_background_policy")]
@@ -211,6 +227,22 @@ fn presets_path(directory: &Path) -> PathBuf {
 
 fn default_batch_performance_mode() -> String {
     BatchPerformanceMode::Standard.as_str().to_owned()
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+fn default_saved_background_mode() -> String {
+    "none".to_owned()
+}
+
+fn default_saved_background_color() -> String {
+    "#ffffff".to_owned()
+}
+
+const fn default_blur_radius() -> u8 {
+    18
 }
 
 fn default_user_graphics_background_policy() -> String {
@@ -270,6 +302,19 @@ fn validate_preferences(preferences: &Preferences) -> Result<(), String> {
     {
         return Err("saved JPEG background is invalid".to_owned());
     }
+    if !matches!(
+        preferences.saved_background_mode.as_str(),
+        "none" | "solid" | "blurredSource"
+    ) {
+        return Err("saved background mode is unsupported".to_owned());
+    }
+    validate_hex_color(
+        &preferences.saved_background_color,
+        "saved background color",
+    )?;
+    if !(1..=64).contains(&preferences.blur_radius) {
+        return Err("saved background blur radius is out of range".to_owned());
+    }
     BatchPerformanceMode::parse(&preferences.batch_performance_mode)?;
     Ok(())
 }
@@ -288,6 +333,7 @@ fn validate_preset_settings(settings: &PresetSettings) -> Result<(), String> {
     validate_preferences(&Preferences {
         version: 2,
         history_enabled: false,
+        removal_enabled: settings.removal_enabled,
         engine_id: settings.engine_id.clone(),
         strength: settings.strength,
         graphics_background_policy: settings.graphics_background_policy.clone(),
@@ -305,18 +351,11 @@ fn validate_preset_settings(settings: &PresetSettings) -> Result<(), String> {
         png_compression: settings.png_compression.clone(),
         jpeg_quality: settings.jpeg_quality,
         jpeg_background: settings.jpeg_background.clone(),
+        saved_background_mode: settings.saved_background_mode.clone(),
+        saved_background_color: settings.saved_background_color.clone(),
+        blur_radius: settings.blur_radius,
         batch_performance_mode: default_batch_performance_mode(),
     })?;
-    if !matches!(
-        settings.saved_background_mode.as_str(),
-        "none" | "solid" | "blurredSource"
-    ) {
-        return Err("saved background preset mode is unsupported".to_owned());
-    }
-    validate_hex_color(&settings.saved_background_color, "saved background color")?;
-    if !(1..=64).contains(&settings.blur_radius) {
-        return Err("saved background blur radius is out of range".to_owned());
-    }
     Ok(())
 }
 
@@ -496,7 +535,7 @@ fn watch_service(state: &State<'_, AppState>) -> Result<Arc<WatchService>, Strin
 
 struct AppState {
     batch_control: Arc<BatchControl>,
-    image_work: Arc<Mutex<Arc<ImageWorkCoordinator>>>,
+    image_work: Arc<ImageWorkCoordinator>,
     latest_comparison_request: Arc<AtomicU64>,
     output_reservations: OutputReservationRegistry,
     watch_service: Arc<Mutex<Option<Arc<WatchService>>>>,
@@ -520,9 +559,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             batch_control: Arc::new(BatchControl::default()),
-            image_work: Arc::new(Mutex::new(Arc::new(
-                ImageWorkCoordinator::with_io_concurrency(1),
-            ))),
+            image_work: Arc::new(ImageWorkCoordinator::with_io_concurrency(1)),
             latest_comparison_request: Arc::new(AtomicU64::new(0)),
             output_reservations: OutputReservationRegistry::default(),
             watch_service: Arc::new(Mutex::new(None)),
@@ -874,6 +911,11 @@ fn report_watch_failure(
 }
 
 #[tauri::command]
+fn clear_watch_quarantine(state: State<'_, AppState>) -> Result<WatchFoldersDocument, String> {
+    watch_service(&state)?.clear_quarantine()
+}
+
+#[tauri::command]
 fn rescan_watch_folders(state: State<'_, AppState>) -> Result<(), String> {
     watch_service(&state)?.rescan()
 }
@@ -891,6 +933,15 @@ fn take_pending_launch_paths(state: State<'_, AppState>) -> Result<Vec<String>, 
 }
 
 fn current_executable_path() -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = std::env::var_os("APPIMAGE")
+        && !appimage.is_empty()
+    {
+        let path = PathBuf::from(appimage);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
     std::env::current_exe()
         .map_err(|error| format!("could not resolve application executable: {error}"))
 }
@@ -1347,9 +1398,9 @@ fn cancel_comparison_preview(request_id: u64, state: State<'_, AppState>) {
 
 fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
+        .join("../../..")
         .canonicalize()
-        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."))
 }
 
 fn load_concurrency_policy() -> Result<BatchConcurrencyPolicy, String> {
@@ -1358,47 +1409,44 @@ fn load_concurrency_policy() -> Result<BatchConcurrencyPolicy, String> {
     struct ConcurrencyPolicyFile {
         schema_version: u8,
         policy_id: String,
+        #[serde(default)]
+        defined_host: Option<serde_json::Value>,
+        #[serde(default)]
+        scenarios: Option<serde_json::Value>,
         recommended: BatchConcurrencyPolicy,
     }
 
-    let path = repository_root().join(CONCURRENCY_POLICY_RELATIVE_PATH);
-    let raw = fs::read_to_string(&path).map_err(|error| {
-        format!(
-            "could not read batch concurrency policy at {}: {error}",
-            path.display()
-        )
-    })?;
-    let file: ConcurrencyPolicyFile = serde_json::from_str(&raw)
-        .map_err(|error| format!("batch concurrency policy is invalid: {error}"))?;
-    if file.schema_version != 1 {
-        return Err("batch concurrency policy version is unsupported".to_owned());
+    let parse_policy = |raw: &str| -> Result<BatchConcurrencyPolicy, String> {
+        let file: ConcurrencyPolicyFile = serde_json::from_str(raw)
+            .map_err(|error| format!("batch concurrency policy is invalid: {error}"))?;
+        let _ = (&file.defined_host, &file.scenarios);
+        if file.schema_version != 1 {
+            return Err("batch concurrency policy version is unsupported".to_owned());
+        }
+        let mut policy = file.recommended;
+        policy.schema_version = file.schema_version;
+        policy.policy_id = file.policy_id;
+        policy.validate()?;
+        Ok(policy)
+    };
+
+    let external_path = std::env::var("BG_DESTROYER_CONCURRENCY_POLICY")
+        .map(PathBuf::from)
+        .ok()
+        .or_else(|| {
+            let candidate = repository_root().join(CONCURRENCY_POLICY_RELATIVE_PATH);
+            candidate.is_file().then_some(candidate)
+        });
+    if let Some(path) = external_path
+        && let Ok(raw) = fs::read_to_string(&path)
+    {
+        return parse_policy(&raw);
     }
-    let mut policy = file.recommended;
-    policy.schema_version = file.schema_version;
-    policy.policy_id = file.policy_id;
-    policy.validate()?;
-    Ok(policy)
+    parse_policy(EMBEDDED_CONCURRENCY_POLICY)
 }
 
 fn current_image_work(state: &AppState) -> Result<Arc<ImageWorkCoordinator>, String> {
-    state
-        .image_work
-        .lock()
-        .map_err(|_| "the image worker is unavailable after an internal failure".to_owned())
-        .map(|guard| Arc::clone(&guard))
-}
-
-fn configure_batch_image_work(
-    state: &AppState,
-    io_concurrency: usize,
-) -> Result<Arc<ImageWorkCoordinator>, String> {
-    let coordinator = Arc::new(ImageWorkCoordinator::with_io_concurrency(io_concurrency));
-    let mut slot = state
-        .image_work
-        .lock()
-        .map_err(|_| "the image worker is unavailable after an internal failure".to_owned())?;
-    *slot = Arc::clone(&coordinator);
-    Ok(coordinator)
+    Ok(Arc::clone(&state.image_work))
 }
 
 fn lock_image_work(
@@ -1451,8 +1499,24 @@ fn app_version() -> AppVersionInfo {
 }
 
 #[tauri::command]
-fn check_for_updates() -> update::UpdateCheckResult {
-    update::evaluate_update_check(env!("CARGO_PKG_VERSION"))
+async fn check_for_updates() -> update::UpdateCheckResult {
+    tauri::async_runtime::spawn_blocking(|| {
+        update::evaluate_update_check(env!("CARGO_PKG_VERSION"))
+    })
+    .await
+    .unwrap_or_else(|error| update::UpdateCheckResult {
+        status: update::UpdateCheckStatus::Error,
+        installed_version: env!("CARGO_PKG_VERSION").to_owned(),
+        offered_version: None,
+        channel: None,
+        release_notes: None,
+        rollback_guidance: None,
+        artifact_url: None,
+        artifact_sha256: None,
+        artifact_size_bytes: None,
+        manifest_url: update::UPDATE_MANIFEST_URL.to_owned(),
+        error: Some(format!("update check task failed: {error}")),
+    })
 }
 
 #[tauri::command]
@@ -1472,6 +1536,7 @@ async fn process_batch(
     requests: Vec<ProcessRequest>,
     pipeline: ImagePipeline,
     record_history: bool,
+    performance_mode: Option<String>,
 ) -> Result<BatchSummary, String> {
     pipeline
         .validate_current_capabilities()
@@ -1485,10 +1550,13 @@ async fn process_batch(
         .background_removal
         .as_ref()
         .map(|removal| removal.engine_id.clone());
-    let performance_mode = load_preferences_from(&preferences_directory(&app)?)?
-        .map(|preferences| BatchPerformanceMode::parse(&preferences.batch_performance_mode))
-        .transpose()?
-        .unwrap_or(BatchPerformanceMode::Standard);
+    let performance_mode = match performance_mode {
+        Some(mode) => BatchPerformanceMode::parse(&mode)?,
+        None => load_preferences_from(&preferences_directory(&app)?)?
+            .map(|preferences| BatchPerformanceMode::parse(&preferences.batch_performance_mode))
+            .transpose()?
+            .unwrap_or(BatchPerformanceMode::Standard),
+    };
     let concurrency_policy =
         load_concurrency_policy().unwrap_or_else(|_| BatchConcurrencyPolicy::standard());
     let io_concurrency = concurrency_policy
@@ -1498,7 +1566,7 @@ async fn process_batch(
     let pause_requested = Arc::clone(&active_batch.state.pause_requested);
     let watch_service = watch_service(&state).ok();
     let task_app = app.clone();
-    let state_for_batch = state.inner().clone();
+    let image_work = current_image_work(&state)?;
     let history_directory = record_history
         .then(|| preferences_directory(&app))
         .transpose()?;
@@ -1514,10 +1582,7 @@ async fn process_batch(
 
     tauri::async_runtime::spawn_blocking(move || {
         let _active_batch = active_batch;
-        let image_work = configure_batch_image_work(&state_for_batch, io_concurrency)?;
-        let _restore_image_work = ImageWorkRestore {
-            state: &state_for_batch,
-        };
+        let _concurrency_guard = image_work.set_batch_io_concurrency(io_concurrency)?;
         let remover = if planned_outputs
             .outputs()
             .iter()
@@ -1579,7 +1644,7 @@ async fn process_batch(
             pipeline: &pipeline,
             requests: &requests,
             planned_outputs: planned_outputs.outputs(),
-            image_work,
+            image_work: Arc::clone(&image_work),
             cancellation,
             pause_requested,
             prepared_removal,
@@ -1594,16 +1659,6 @@ async fn process_batch(
     })
     .await
     .map_err(|error| format!("batch task failed: {error}"))?
-}
-
-struct ImageWorkRestore<'a> {
-    state: &'a AppState,
-}
-
-impl Drop for ImageWorkRestore<'_> {
-    fn drop(&mut self) {
-        let _ = configure_batch_image_work(self.state, 1);
-    }
 }
 
 fn cancelled_whole_batch_summary(requests: &[ProcessRequest]) -> BatchSummary {
@@ -1813,6 +1868,7 @@ pub fn run() {
             prepare_engine,
             preview_outputs,
             process_batch,
+            clear_watch_quarantine,
             clear_workflow_history,
             delete_workflow_history_run,
             export_workflow_history,
@@ -1860,6 +1916,7 @@ mod tests {
         Preferences {
             version: 2,
             history_enabled: false,
+            removal_enabled: true,
             engine_id: DEFAULT_ENGINE_ID.to_owned(),
             strength: 50,
             graphics_background_policy: "edgeConnected".to_owned(),
@@ -1877,6 +1934,9 @@ mod tests {
             png_compression: "balanced".to_owned(),
             jpeg_quality: 90,
             jpeg_background: "#ffffff".to_owned(),
+            saved_background_mode: "none".to_owned(),
+            saved_background_color: "#ffffff".to_owned(),
+            blur_radius: 18,
             batch_performance_mode: default_batch_performance_mode(),
         }
     }
@@ -1930,6 +1990,16 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("batchPerformanceMode");
+        legacy.as_object_mut().unwrap().remove("removalEnabled");
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("savedBackgroundMode");
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("savedBackgroundColor");
+        legacy.as_object_mut().unwrap().remove("blurRadius");
         fs::write(
             legacy_preferences_path(directory.path()),
             serde_json::to_vec_pretty(&legacy).unwrap(),
@@ -1978,6 +2048,7 @@ mod tests {
             id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
             name: "Transparent 1080".to_owned(),
             settings: PresetSettings {
+                removal_enabled: true,
                 engine_id: DEFAULT_ENGINE_ID.to_owned(),
                 strength: 50,
                 graphics_background_policy: "edgeConnected".to_owned(),
@@ -2385,5 +2456,13 @@ mod tests {
             .expect("write actual output");
         assert_eq!(estimate.input_bytes, actual.input_bytes);
         assert_eq!(estimate.output_bytes, actual.output_bytes);
+    }
+
+    #[test]
+    fn embedded_concurrency_policy_loads_with_expected_io_concurrency() {
+        let policy = load_concurrency_policy().expect("load embedded concurrency policy");
+        assert_eq!(policy.io_concurrency, 2);
+        assert_eq!(policy.inference_concurrency, 1);
+        assert!(!policy.inference_bound_parallelism);
     }
 }
