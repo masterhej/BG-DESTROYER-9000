@@ -194,10 +194,12 @@ async function main() {
   const cargoMetadata = JSON.parse(
     run("cargo", ["metadata", "--format-version=1", "--locked"]),
   );
+  const workspaceMembers = new Set(cargoMetadata.workspace_members ?? []);
   const cargoPackages = cargoMetadata.packages.map((pkg) => ({
     name: pkg.name,
     version: pkg.version,
     license: pkg.license,
+    isWorkspaceMember: workspaceMembers.has(pkg.id),
   }));
   const licenseMap = pnpmLicenseMap();
   const desktopPackage = await readJson(desktopPackageJson);

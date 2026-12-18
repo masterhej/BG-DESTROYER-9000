@@ -651,6 +651,9 @@ function App() {
   const enqueueThumbnails = useCallback(
     (newItems: QueueItem[]) => {
       if (!newItems.length) return;
+      for (const item of newItems) {
+        queueItemsById.current.set(item.id, item);
+      }
       thumbnailQueue.current.push(...newItems);
       drainThumbnails();
     },
@@ -3929,7 +3932,10 @@ function App() {
                         </div>
                       )}
                       <div className="about-attribution">
-                        <span>MIT License · Privacy-first local tool</span>
+                        <span>
+                          GNU AGPLv3 License (AGPL-3.0-only) · Privacy-first
+                          local tool
+                        </span>
                         <small>
                           Copyright (c) 2026 ALEKSANDR ORESHKIN &amp; CYBER
                           FRACTURE

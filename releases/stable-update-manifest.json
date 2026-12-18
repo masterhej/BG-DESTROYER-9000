@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "version": "0.2.0",
+  "publishedAt": "2026-12-18T20:21:27Z",
+  "releaseNotes": "BG Destroyer 9000 v0.2.0 — Public GNU AGPLv3 multi-OS release (Linux x64, macOS Apple Silicon, Windows x64 + Offline WebView2). Includes Photo/Product AI (verified U2-Net Portable), Logo/Text Graphics V3 with enclosed-detail protection, zero-model Format/Resize, 5 production codecs, Result Inspector, opt-in bounded workflow history, watch folders, presets, and CycloneDX 1.5 SBOMs.",
+  "rollbackGuidance": "Uninstall the current version normally and reinstall your verified previous release package after checking its SHA-256 against SHA256SUMS.txt.",
+  "artifacts": [
+    {
+      "target": "linux-x64",
+      "url": "https://github.com/masterhej/BG-DESTROYER-9000/releases/download/v0.2.0/BG-Destroyer-9000_0.2.0_amd64.AppImage",
+      "sha256": "27b5cda50a12344a6d6e32b5dbf17c379a87fbdd45ba0de6cfe8676c9f9fa39b",
+      "sizeBytes": 86157816
+    },
+    {
+      "target": "macos-arm64",
+      "url": "https://github.com/masterhej/BG-DESTROYER-9000/releases/download/v0.2.0/BG-Destroyer-9000_0.2.0_aarch64.dmg",
+      "sha256": "82ac3dc11bc7356d044584058b68aa4a1bea9f9d427ffd2fc15d457794bb276f",
+      "sizeBytes": 13212549
+    },
+    {
+      "target": "windows-x64",
+      "url": "https://github.com/masterhej/BG-DESTROYER-9000/releases/download/v0.2.0/BG-Destroyer-9000_0.2.0_x64-setup.exe",
+      "sha256": "e30ddc49399d3f23db57b711511dc4a55a3c31f6457c040dc8f1bf110bf6a76f",
+      "sizeBytes": 7408173
+    }
+  ],
+  "signature": "cd3cb3b9480da88754e79d4e7ac883de0bc40e7f02d7e3ccb2d1f71daaccd798e74f523fb8a4f5a73d7324a9505c20805c401f9d1d7e7bee7ce8219e0f7d6302"
+}

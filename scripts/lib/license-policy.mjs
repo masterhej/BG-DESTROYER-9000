@@ -93,9 +93,24 @@ export function isForbiddenLicenseExpression(expression) {
   return { forbidden: false, reason: null };
 }
 
+const FIRST_PARTY_ALLOWED_LICENSES = new Set(["AGPL-3.0-ONLY"]);
+
 export function auditCargoPackages(packages) {
   const violations = [];
   for (const pkg of packages) {
+    if (pkg.isWorkspaceMember) {
+      const normalized = normalizeLicenseExpression(pkg.license);
+      if (!FIRST_PARTY_ALLOWED_LICENSES.has(normalized)) {
+        violations.push({
+          ecosystem: "cargo",
+          name: pkg.name,
+          version: pkg.version,
+          license: pkg.license ?? null,
+          reason: `first-party workspace package must declare AGPL-3.0-only (found ${pkg.license ?? "missing"})`,
+        });
+      }
+      continue;
+    }
     const result = isForbiddenLicenseExpression(pkg.license);
     if (result.forbidden) {
       violations.push({

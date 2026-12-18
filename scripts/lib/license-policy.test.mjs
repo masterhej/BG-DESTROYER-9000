@@ -20,11 +20,14 @@ test("rejects unknown and noncommercial licenses", () => {
 
 test("audits cargo and pnpm package lists", () => {
   const cargoViolations = auditCargoPackages([
+    { name: "bg-core", version: "0.2.0", license: "AGPL-3.0-only", isWorkspaceMember: true },
     { name: "ok", version: "1.0.0", license: "MIT" },
     { name: "bad", version: "1.0.0", license: "UNKNOWN" },
+    { name: "bad-dep", version: "1.0.0", license: "AGPL-3.0-only" },
   ]);
-  assert.equal(cargoViolations.length, 1);
+  assert.equal(cargoViolations.length, 2);
   assert.equal(cargoViolations[0].name, "bad");
+  assert.equal(cargoViolations[1].name, "bad-dep");
 
   const pnpmViolations = auditPnpmPackages({
     MIT: [{ name: "react", versions: ["19.0.0"] }],

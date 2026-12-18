@@ -1,165 +1,221 @@
-# BG Destroyer 9000
+<div align="center">
 
-A private, open-source desktop application for removing image backgrounds, converting formats, and resizing images one at a time or in batches. It builds native packages for Linux x64 (`.AppImage`, `.deb`, `.rpm`), macOS Apple Silicon (`.dmg`), and Windows x64 (NSIS `.exe`, WiX `.msi`), with an operating-system webview interface through Tauri. Unsigned/ad-hoc-signed native packages for Linux x64, macOS Apple Silicon (`aarch64-apple-darwin`), and Windows x64 (`x86_64-pc-windows-msvc`) have passed native hardware packaged-smoke checks (offline startup with zero network sockets, pinned golden-fixture processing, model SHA-256 verification, and inference cancellation). Release code signing/notarization, Debian/RPM install-uninstall checks, offline-WebView2 Windows installers, and legacy Intel macOS (`x86_64-apple-darwin`) packages remain open before calling a release stable.
+<img src="BGDESTROYER9000_LOGO.png" alt="BG Destroyer 9000" width="180" />
 
-The application performs inference locally. Images are never uploaded, no account is required, and there is no telemetry.
+# BG DESTROYER 9000
 
-## What works
+**Fast, private, 100% local desktop background removal, format conversion, and batch image resizing — built in Rust + Tauri 2 + ONNX Runtime.**
 
-- Drag-and-drop, multi-file picker, recursive folder import, local watch folders, and OS "Open with" integration
-- PNG, JPEG, WebP, BMP, and TIFF input
-- Deduplicated batch queue with pause/resume, cancellation between images, bulk retry, completed-item cleanup, and bounded parallel I/O throughput modes
-- Dedicated Target Type selector: **Photo / Product** (AI removal), **Graphics & Text** (model-free border-unmix removal), and **Format / Resize** (zero-model local format conversion, saved backgrounds, and aspect-aware `fit` / `fill` / `stretch` resize) through one Rust pipeline
-- PNG, JPEG, lossless WebP, BMP, and TIFF output beside each original or in one selected directory
-- Explicit PNG effort, JPEG quality and solid matte, saved transparent/solid/blurred backgrounds, metadata stripping, exact on-request sample-size calculation, and atomic writes
-- Literal prefix/suffix plus optional queue-order numbering, Rust-planned filename previews, explicit Rename/Skip/Replace behavior, lowercase-plus-NFC collision checks for UTF-8 names, native-exact handling for non-UTF-8 names, and active-batch output reservations
-- Side-by-side / split / single-frame result inspector with `1`/`2`/`3` view switches, `+`/`-`/`0` and `Ctrl/Cmd+Wheel` zoom, and `Space` original peek
-- Opt-in local workflow history with bounded ledger, JSON export, and strict path/model revalidation on exact re-run
-- Dedicated **System** drawer for watch folders (with quarantine reset), batch throughput, OS integration, and manual signed update checks
-- Completed per-item output dimensions/bytes and exact completed-batch byte summaries
-- A catalog-driven removal-engine selector: U²-Net Portable for photo subjects and a built-in Graphics & Text method for high-contrast marks on smooth backgrounds
-- A 0–100 removal-strength control with one-click 50% reset; 50 preserves the current AI mask exactly, lower values retain more uncertain foreground, and higher values remove more
-- First-use model download with pinned revision, byte size, and SHA-256 verification
-- EXIF orientation, RGB preprocessing, CPU ONNX Runtime inference, contract-selected alpha postprocessing/resize, and source-bounded cutout alpha before any explicitly selected JPEG flattening
-- Native build configuration for Linux x64, Windows x64, macOS arm64, and legacy macOS x64
+[![License: AGPL v3](https://img.shields.io/badge/License-GNU%20AGPLv3-ff6618.svg?style=for-the-badge)](LICENSE)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20ARM64%20%7C%20Windows%20x64-21beff.svg?style=for-the-badge)](https://github.com/masterhej/BG-DESTROYER-9000/releases)
+[![Built With Rust](https://img.shields.io/badge/Core-Rust%20%2B%20ONNX%20Runtime-101923.svg?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
+[![Privacy](https://img.shields.io/badge/Privacy-Zero%20Uploads%20%C2%B7%20Zero%20Telemetry-1b6e4a.svg?style=for-the-badge)](#privacy--security-contract)
+[![CYBER FRACTURE](https://img.shields.io/badge/CYBER%20FRACTURE-cyberfracture.com-ff6618.svg?style=for-the-badge)](https://cyberfracture.com)
 
-AVIF and HEIC/HEIF are intentionally not advertised yet. AVIF is the current,
-still-unchecked qualification track. `codecs/candidates.json` contains one
-non-runnable direct `libavif`/dav1d decode and `libavif`/libaom encode candidate.
-Strict candidate-agnostic fixture and candidate-bound run/result contracts,
-fail-closed validators, a closed promotion interlock, direct native probes, and an
-offline Linux source-build diagnostic bind immutable source identities and build
-options, accepted compatible brands (`avif`, `mif1`, `miaf`, `MA1A`), resource and
-transform policy, alpha/color obligations, target evidence, and content hashes.
-They are qualification-only: schema v2, file pickers, IPC, production dependencies,
-and release packages remain unchanged. The external fixture manifest still has no
-cases, and the production runner/evidence bridges, complete container/resource
-enforcement, independent parity, fuzzing, legal/notices/SBOM review, and four
-installed-package smokes remain open. The tempting `image` 0.25.10 shortcut failed
-measured orientation/pre-decode-limit checks, and direct `ravif` failed the exact
-soft-alpha gate. HEIC/HEIF is a separate, later decode-only track and remains
-blocked before technical qualification pending written HEVC-patent and LGPL
-packaging review from a named human. Candidate work cannot enter the desktop
-dependency graph without tripping the CI guard. See
-[`docs/codec-qualification/avif-heif-decision.md`](docs/codec-qualification/avif-heif-decision.md).
+<br />
 
-The current default is the compact Apache-2.0 U²-Net Portable baseline. It is deliberately small and dependable; it is not the final quality target. Choose **Graphics & Text** for banners, logos, lettering, or rules on a smooth flat/gradient background; it avoids asking an object-saliency model to decide whether disconnected words are a subject. It is not a text detector, so artwork that touches the frame or barely contrasts with the background needs careful strength adjustment.
+<img src="docs/screenshots/workbench-queue.png" alt="BG Destroyer 9000 Desktop Workbench" width="940" />
 
-The selector automatically exposes every release-qualified model in `models/manifest.json`. Research records remain in `models/candidates.json`, never in the release UI. BiRefNet General Lite preserves the reported lettering but fails current exact-category/resource gates; the reproducibly exported Lite Matting graph fails both quality and memory gates. General and Matting remain unqualified research artifacts. No replacement Balanced model is currently approved. BEN2 is only the next bounded experiment: its official FP16 ONNX is not shippable, its current-ORT evidence conflicts, and a reproducible FP32 export, parity, memory, quality, training-provenance, licensing, and all-platform checks must all pass before promotion.
+</div>
 
-## Run locally
+---
 
-Prerequisites:
+## Why BG Destroyer 9000?
 
-- Rust 1.97.1 (automatically selected by `rust-toolchain.toml`)
-- Node.js 24 and pnpm 11.20.0
-- Tauri's [platform prerequisites](https://v2.tauri.app/start/prerequisites/)
+Most background removers upload your images to cloud servers, cap resolution behind subscriptions, or ship brittle wrapper scripts. **BG Destroyer 9000** runs every decode, AI mask, edge unmix, resize, composite, and atomic write **strictly locally in native Rust**:
 
-On Debian/Ubuntu, install the desktop libraries first:
+- **Zero cloud uploads. Zero accounts. Zero telemetry. Zero watermarks.**
+- **Three specialized processing modes** in one fixed-viewport workbench:
+  1. **Photo / Product (AI)** — Local CPU ONNX Runtime inference using the pinned, SHA-256-verified Apache-2.0 **U²-Net Portable** model with a continuous `0–100` strength control (`50` = byte-exact model baseline).
+  2. **Logo / Text (`Graphics & Text` V3)** — Instant, model-free cubic RGB border-surface estimation with **`backgroundUnmixV3`** halo removal, enclosed-detail protection (`PROTECT ENCLOSED`), and monochrome smooth-curve reconstruction—purpose-built for emblems, lettering, dealership marks, and graphics on flat or gradient backgrounds.
+  3. **Format / Resize (Zero-Model)** — Skip background removal completely to batch-convert formats, resize in scene-linear alpha-safe color, or apply solid/blurred/custom backdrops with zero AI downloads or network access.
+
+---
+
+## Feature Highlights
+
+| Capability | What You Get |
+| --- | --- |
+| **Input & Batch Queue** | Drag-and-drop, native OS file/folder pickers (XDG Desktop Portal on Linux, native macOS/Windows choosers), recursive folder discovery without following symlinks, canonical deduplication, per-item error isolation, bulk **RETRY** & **CLEAR DONE**, **Pause / Resume**, and live **ORT Run Termination** on **STOP BATCH**. |
+| **5 Production Codecs** | Read & write **PNG** (Fast / Balanced / Smallest), **JPEG** (quality 1–100 with explicit linear-light solid matte), **Lossless WebP**, **BMP** (V4 RGBA alpha mask), and **TIFF** (explicit unassociated straight alpha). Metadata stripped cleanly by default. |
+| **Scene-Linear Resize & Backdrops** | Aspect-aware `fit`, center-cropped `fill`, or `stretch` resizing with premultiplied scene-linear resampling; optional opaque **Solid Color**, **Blurred Source** (radius 1–64), or **Custom Image** saved backgrounds. |
+| **Collision-Safe Naming & Atomic Writes** | Prefix + source stem + suffix + optional deterministic numbering, live Rust-planned filename previews, explicit **Rename / Skip / Replace** policies, lowercase+NFC UTF-8 collision identity, process-wide destination leases, input-overwrite immunity, and sibling-temp flush+sync atomic persistence. |
+| **Result Inspector** | Side-by-side **Split**, **Result**, and **Original** comparison over Checker / White / Black / Custom preview mats, 50–200% zoom & pan, one-click folder reveal, and **Run New Variant** (`V2`, `V3`, …) preserving prior outputs. |
+| **System Tools Drawer** | Explicit opt-in **Watch Folders** (stability debounce, output-loop guard, failure quarantine + reset), **Standard / Performance** bounded parallel I/O throughput, reversible OS **"Open with / Process with"** integration, and **Ed25519-signed manual update checks**. |
+| **Opt-In Workflow History & Presets** | Path-free versioned user presets (`presets-v1.json`) plus quick `1080×1080`, `1920×1080`, and `1080×1350` exact templates; opt-in local history ledger (30 days / 100 runs / 20,000 results / 16 MiB cap) with JSON export and strict path + model SHA-256 revalidation before exact re-run. |
+
+<details>
+<summary><strong>More Screenshots (Landing Drop Zone & 1020×780 Compact Window)</strong></summary>
+
+<br />
+
+<p align="center">
+  <img src="docs/screenshots/workbench-empty.png" alt="Landing drop zone and three-mode Target Type selector" width="880" />
+</p>
+<p align="center"><em>Zero-clutter landing workbench with all primary controls immediately visible.</em></p>
+
+<br />
+
+<p align="center">
+  <img src="docs/screenshots/workbench-compact.png" alt="Compact 1020x780 minimum window layout" width="760" />
+</p>
+<p align="center"><em>Minimum 1020×780 native window—single-line topbar, zero clipped controls, zero document scroll.</em></p>
+
+</details>
+
+---
+
+## Downloads & Installation
+
+Grab the latest native installer from **[GitHub Releases](https://github.com/masterhej/BG-DESTROYER-9000/releases/latest)**:
+
+| Platform | Package | Notes |
+| --- | --- | --- |
+| **Linux x64** | `.AppImage` · `.deb` · `.rpm` | Built on Ubuntu 24.04 (`glibc 2.39`) for broad distro portability across Ubuntu, Debian, Fedora, and Arch. |
+| **macOS Apple Silicon (ARM64)** | `.dmg` | Native `aarch64-apple-darwin` build linked strictly against Apple system frameworks; drag **BG Destroyer 9000.app** into Applications. |
+| **Windows x64** | `.exe` (NSIS) · `.msi` (WiX) · Offline WebView2 | Standard installers use WebView2 Evergreen; separately labeled **(Offline WebView2)** builds embed the runtime for air-gapped machines. |
+
+### Verify Downloads (SHA-256)
+
+Every release ships with `SHA256SUMS.txt`, per-target checksums, CycloneDX 1.5 SBOMs (`sbom-cargo.json`, `sbom-pnpm.json`), license inventories, and an Ed25519-signed [`releases/stable-update-manifest.json`](releases/stable-update-manifest.json):
 
 ```bash
-sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+# Linux / macOS
+sha256sum -c SHA256SUMS.txt   # or: shasum -a 256 -c SHA256SUMS.txt
 ```
 
-Then:
+```powershell
+# Windows PowerShell
+Get-FileHash -Algorithm SHA256 ".\BG-Destroyer-9000_*_x64-setup.exe"
+```
+
+> **Note on unsigned / ad-hoc-signed community builds:** Pre-built release binaries are currently unsigned (Windows/Linux) or ad-hoc signed (macOS). On macOS, open via *Right-click → Open* (or clear quarantine with `xattr -dr com.apple.quarantine "/Applications/BG Destroyer 9000.app"`). On Windows SmartScreen, choose *More info → Run anyway* after verifying the SHA-256 hash.
+
+---
+
+## Keyboard Shortcuts
+
+| Scope | Shortcut | Action |
+| --- | --- | --- |
+| **Global** | `Ctrl/Cmd + O` | Add image files |
+| **Global** | `Ctrl/Cmd + Shift + O` | Add folder recursively |
+| **Global** | `Ctrl/Cmd + Enter` | Start batch (`DESTROY BACKGROUNDS` / `PROCESS IMAGES`) |
+| **Global** | `Esc` | Close open drawer or engine menu |
+| **Queue** | `↑` / `↓` / `Home` / `End` | Navigate queue items |
+| **Queue** | `Enter` | Open Result Inspector for selected completed image |
+| **Queue** | `R` | Retry failed/skipped/cancelled item, or run new variant on completed item |
+| **Queue** | `Delete` / `Backspace` | Remove selected item from queue |
+| **Inspector** | `1` / `2` / `3` | Switch view: **Split** / **Result** / **Original** |
+| **Inspector** | `+` / `-` / `0` or `Ctrl/Cmd + Wheel` | Zoom in / zoom out / reset 100% |
+| **Inspector** | Hold `Space` | Temporarily peek at Original image |
+| **Inspector** | `Esc` | Close inspector |
+
+---
+
+## Architecture & Processing Pipeline
+
+Only typed paths, pipeline options, stage progress, and bounded preview thumbnails cross Tauri IPC—full-resolution pixels never leave Rust.
+
+```mermaid
+flowchart LR
+  UI["React + TypeScript Workbench"] -- "Typed ImagePipeline v2 (IPC)" --> Plan["Rust Batch Planner & Destination Leases"]
+  Plan --> Gate["ImageWorkCoordinator (Bounded Memory Gate)"]
+  Gate --> Decode["EXIF-Oriented Bounded Decode (<=1 GiB / 150 MP)"]
+  Decode --> Mode{"Target Mode"}
+  Mode -- "Photo / Product" --> AI["ONNX Runtime CPU (Verified U2-Net Portable)"]
+  Mode -- "Logo / Text" --> Gfx["Graphics & Text (backgroundUnmixV3)"]
+  Mode -- "Format / Resize" --> Bypass["Zero-Model Pass-Through"]
+  AI --> Size["Optional Scene-Linear Alpha-Safe Resize"]
+  Gfx --> Size
+  Bypass --> Size
+  Size --> Comp["Optional Saved Composite (Solid / Blur / Image)"]
+  Comp --> Enc["Format-Specific Encode (PNG / JPEG / WebP / BMP / TIFF)"]
+  Enc --> Persist["Sibling Temp Flush + Sync -> Atomic Persist"]
+```
+
+### Workspace Layout
+
+```text
+apps/desktop/             React/TypeScript workbench and thin Tauri 2 adapter
+crates/bg-core/           Versioned ImagePipeline v1/v2 types, semver, Ed25519 update manifest
+crates/bg-io/             No-symlink discovery, collision-safe naming, atomic codec encoders
+crates/bg-inference/      Model catalog/store, SHA-256 resumable downloads, ONNX & Graphics V3
+crates/bg-pipeline/       Shared production executor, destination leases, cross-platform QA suite
+crates/bg-qualification/  Content-addressed production alpha-plane exporter for model evaluation
+models/                   Release manifest (runnable only), candidate provenance, benchmark policies
+codecs/                   Non-runnable research/qualification contracts (isolated from production)
+scripts/                  Build launchers, license audit, CycloneDX SBOMs, packaged smoke harnesses
+```
+
+---
+
+## Privacy & Security Contract
+
+- **Zero startup network activity:** Verified on Linux (Bubblewrap `--unshare-net`), macOS (`lsof`), and Windows (`Get-NetTCPConnection`).
+- **Explicit network boundaries only:** Network calls happen *solely* when you click **Download and verify** for an AI model, open an upstream model-source link, or click **Check for updates**.
+- **Verified model acquisition:** Model weights are never bundled in installers. Downloads stream to a sibling temporary file under an OS file lock and verify exact byte size and SHA-256 before activation; cached models are re-verified before every use and symlinks are rejected.
+- **Hard decoder limits:** Rejects files over 1 GiB encoded, dimensions over 65,535 px per side, or over 150 megapixels before full allocation.
+- **No input overwrite:** Atomic persistence protects every batch input, custom background image, and symlink alias from accidental overwrite.
+- **Signed updates:** Manual update checks verify an Ed25519 signature over canonical manifest JSON before displaying release notes or download links, and never auto-download or auto-execute binaries.
+
+---
+
+## Build From Source
+
+### Prerequisites
+
+- **Rust 1.97.1** (auto-selected via `rust-toolchain.toml`)
+- **Node.js 24+** and **pnpm 11.20.0**
+- Tauri 2 [platform prerequisites](https://v2.tauri.app/start/prerequisites/)
+
+On Debian / Ubuntu:
+
+```bash
+sudo apt-get install -y \
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+### Develop & Verify
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm dev                     # Launch live desktop app in development mode
+
+# Full verification suite
+pnpm check                   # TypeScript + Cargo workspace check
+pnpm test                    # Frontend Vitest + Rust workspace + QA matrix + policy tests
+pnpm lint                    # TypeScript + Cargo Clippy (-D warnings)
+pnpm format:check            # Prettier + rustfmt
+pnpm release:audit-licenses  # First-party AGPLv3 + strictly permissive third-party audit
 ```
 
-The model is downloaded only when the user requests an AI removal operation. Conversion-only, resize-only, and the built-in Graphics & Text method require no model or network. After a model is installed, processing is fully offline.
-
-Useful checks:
+### Build Native Packages
 
 ```bash
-pnpm check
-pnpm test
-pnpm build
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
-Create a native executable without installers:
-
-```bash
-pnpm --dir apps/desktop tauri build --no-bundle
-```
-
-The clickable executable is then `target/release/bg-destroyer-desktop` on Linux. Use the Tauri command above—not a plain `cargo build --release`—because Tauri's production build embeds the frontend and enables its custom application protocol. A plain Cargo build can retain the development `localhost` URL and show “connection refused” when no Vite server is running.
-
-Create the platform's native installers:
-
-```bash
-pnpm build
-```
-
-On Linux, always use the repository build commands rather than invoking Tauri's AppImage bundler directly. The commands and native-package CI apply linuxdeploy's supported `NO_STRIP=1` policy, while Cargo continues to strip the release executable. This makes the AppImage build independent of whether a host library uses modern RELR sections. Use:
-
-```bash
+# Linux (.AppImage, .deb, .rpm — applies linuxdeploy NO_STRIP=1 safely)
 pnpm build:linux
+
+# macOS Apple Silicon (.app & .dmg)
+pnpm build -- --target aarch64-apple-darwin
+
+# Windows x64 (NSIS .exe & WiX .msi)
+pnpm build -- --target x86_64-pc-windows-msvc --bundles nsis,msi
+
+# Windows x64 (Separately labeled Offline WebView2 installers)
+pnpm build:windows:offline
+
+# Generate CycloneDX 1.5 SBOMs, license notices, and checksums
+pnpm release:evidence target/release/bundle
 ```
 
-The directly clickable Linux build is then `target/release/bundle/appimage/BG Destroyer 9000_0.1.0_amd64.AppImage`; Debian and RPM installers are emitted beside it under `target/release/bundle/deb` and `target/release/bundle/rpm`.
+> **Note:** Always use Tauri's build commands (`pnpm build` / `pnpm --dir apps/desktop tauri build --no-bundle`) rather than raw `cargo build --release` so the frontend assets and custom desktop protocol are embedded properly.
 
-Release artifacts must be built on the target operating system. The tag-triggered release workflow creates Linux packages, Windows installers, and separate Apple Silicon and Intel macOS artifacts. Intel macOS builds ONNX Runtime 1.28 from its pinned source commit because upstream no longer publishes Intel binaries.
+---
 
-## Architecture
+## License & Copyright
 
-```text
-apps/desktop/             React/TypeScript interface and Tauri command boundary
-crates/bg-core/           Stable IPC/domain types and validation
-crates/bg-io/             Discovery, filename primitives, and atomic codec writes
-crates/bg-inference/      Model store, verification, preprocessing, and ONNX inference
-crates/bg-pipeline/       Shared removal/resize/encode executor and batch output planner
-crates/bg-qualification/  Production alpha-plane exporter for qualification evidence
-codecs/candidates.json    Non-runnable codec candidate contracts and evidence status
-codecs/fixtures/v1/       Candidate-agnostic external codec-corpus definitions
-codecs/qualification/v1/  Candidate-bound run/result evidence contracts
-models/manifest.json      Only release-runnable model artifacts
-models/candidates.json    Provenance and blockers for model candidates
-models/qualification/     Strict candidate/baseline runtime contracts; not release entries
-tools/codec-qualification/ Strict codec contract/evidence validation; never production
-tools/codec-probes/       Independent pinned codec experiments; never release dependencies
-tools/model-export/       Reproducible BiRefNet export, ONNX checks, and parity evidence
-```
+**BG Destroyer 9000** is free software licensed under the **[GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](LICENSE)**.
 
-Only paths, options, progress, and job results cross Tauri IPC. Decode, inference, compositing, and persistence stay in Rust. The session is reused across a batch and processing runs on a blocking worker so the UI remains responsive.
+> **Copyright © 2026 ALEKSANDR ORESHKIN and CYBER FRACTURE ([cyberfracture.com](https://cyberfracture.com))**
 
-Processing options cross IPC as a versioned `ImagePipeline`, not as an unordered
-bag of converter flags. Its type fixes the sequence: mandatory oriented decode →
-optional background removal → one optional resize/upscale slot → explicit encode →
-atomic persistence. The frontend emits schema v2; schema v1 remains accepted only
-for backward-compatible removal-to-transparent-PNG jobs with legacy suffix naming
-and Rename or Replace. Schema v2 executes model-free conversion, reviewed
-scene-linear alpha-safe resize, PNG/JPEG/lossless-WebP/BMP/TIFF encoding, portable
-filename templates, and explicit Rename/Skip/Replace persistence. Reserved AI
-upscale still fails closed. A batch-wide Rust plan protects every input, uses
-lowercase-plus-NFC collision identity for UTF-8 names and native-exact identity for
-non-UTF-8 names, and leases every non-skipped path across active jobs before the
-first decode. Caller-supplied output directories containing `..` fail before
-planning. Execution rechecks the planned destination before every write. Completed,
-skipped, failed, and cancelled queue events retain the exact validated pipeline
-snapshot. Atomicity and the rule that an input can never be overwritten are Rust
-invariants rather than caller-controlled switches.
-
-## Model and privacy policy
-
-- A model cannot enter `models/manifest.json` without an immutable URL, exact size, SHA-256, SPDX license, provenance, and a current-ORT smoke test.
-- Downloaded bytes are streamed into a sibling temporary file. Size and SHA-256 are checked before the file is installed.
-- Cached models are verified again before they are reported ready and before use. Symlinked artifacts are rejected.
-- Runtime contracts use closed typed fields and exact tensor names, shapes, element types, opset, normalization, activation, and resize policy. The graph is checked against that contract before inference.
-- Model weights and user images are excluded from version control.
-- The application makes one model-download request and model-source links can be opened only when the user asks. There are no other network paths.
-
-See [AGENTS.md](AGENTS.md) before modifying the project, [docs/research.md](docs/research.md) for the architecture/model evidence, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for primary runtime/model notices.
-
-The rejected Lite Matting candidate's locked export workflow is documented in [tools/model-export/README.md](tools/model-export/README.md). Generated weights and reports remain local and never enter the release manifest automatically. The fail-fast candidate evidence and watchlist are maintained in [docs/research.md](docs/research.md).
-
-## License
-
-Application source is licensed under the [MIT License](LICENSE).
-
-Copyright (c) 2026 **ALEKSANDR ORESHKIN** and **CYBER FRACTURE** ([cyberfracture.com](https://cyberfracture.com)).
-
-Third-party libraries and model artifacts retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [LICENSE](LICENSE) for the full GNU AGPLv3 text, [COPYRIGHT](COPYRIGHT) for the copyright notice, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party libraries and model artifacts (all third-party Rust/JS dependencies are strictly audited permissive licenses compatible with GNU AGPLv3).

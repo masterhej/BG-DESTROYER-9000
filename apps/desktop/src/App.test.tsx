@@ -2179,7 +2179,7 @@ describe("App removal-engine contract", () => {
     expect(drawerText).toContain("Batch throughput");
     expect(drawerText).toContain("Watch folders");
     expect(drawerText).toContain("Open with");
-    expect(drawerText).toContain("MIT License");
+    expect(drawerText).toContain("GNU AGPLv3 License");
     expect(drawerText).toContain("ALEKSANDR ORESHKIN");
     expect(drawerText).toContain("CYBER FRACTURE");
 
@@ -2234,6 +2234,9 @@ describe("App removal-engine contract", () => {
         String(element.props.className).includes("queue-item"),
     );
     expect(rows).toHaveLength(1);
+    expect(tauri.invoke).toHaveBeenCalledWith("image_thumbnail", {
+      path: "/inputs/sample.png",
+    });
     expect(textContent(tree)).not.toContain("Added 1 image to the queue.");
   });
 

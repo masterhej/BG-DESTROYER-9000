@@ -18,10 +18,12 @@ function run(command, args, options = {}) {
 
 function cargoPackages() {
   const metadata = JSON.parse(run("cargo", ["metadata", "--format-version=1", "--locked"]));
+  const workspaceMembers = new Set(metadata.workspace_members ?? []);
   return metadata.packages.map((pkg) => ({
     name: pkg.name,
     version: pkg.version,
     license: pkg.license,
+    isWorkspaceMember: workspaceMembers.has(pkg.id),
   }));
 }
 

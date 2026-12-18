@@ -254,7 +254,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bg-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "bg-destroyer-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "bg-core",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "bg-engine-benchmark"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bg-core",
  "bg-inference",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "bg-inference"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "kamadak-exif",
@@ -321,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "bg-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bg-core",
  "image",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "bg-pipeline"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bg-core",
  "bg-inference",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "bg-qualification"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bg-inference",
  "image",
